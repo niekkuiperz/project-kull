@@ -102,7 +102,7 @@ await stuur('Page.reload');
 await wacht(1500);
 
 const controles = [];
-const check = (naam, ok) => { controles.push([naam, ok]); console.log(`${ok ? 'OK  ' : 'FOUT'} ${naam}`); };
+const check = (naam, ok, info) => { controles.push([naam, ok]); console.log(`${ok ? "OK  " : "FOUT"} ${naam}`); if (!ok && info !== undefined) console.log(`     ${String(info).slice(0, 600)}`); };
 
 const kop = await js('document.getElementById("gebruiker").innerText');
 check('versienummer zichtbaar', kop.includes(`v${VERSIE}`));
@@ -234,6 +234,49 @@ check('leningkaart: kolommen Betaald met en Gebruikt voor', /Betaald met/.test(t
 check('termijnschema noemt de ontvangstdatum per termijn', /\d\d-\d\d-2026: €/.test(t));
 check('afwijkende ontvangst blijft zichtbaar als te beoordelen', /Te beoordelen|restant te beoordelen/.test(t));
 await foto('8-leningkaart-herleidbaar');
+
+// ---- 1.5.0 ----------------------------------------------------------------
+// W-011: back-up met kerncijfers en het verschillenoverzicht.
+const leningenVoor = await ga('#/leningen');
+t = await ga('#/instellingen');
+check('Instellingen: Nieuwe versie controleren', /Nieuwe versie controleren/.test(t));
+// De echte knop "Download back-up", met de download opgevangen.
+const backup = await js(`(async () => {
+  const orig = HTMLAnchorElement.prototype.click;
+  let href = null;
+  HTMLAnchorElement.prototype.click = function () { if (this.download) { href = this.href; return; } return orig.call(this); };
+  document.getElementById('export').click();
+  HTMLAnchorElement.prototype.click = orig;
+  return (await fetch(href)).text();
+})()`);
+check('back-up bevat kerncijfers en appversie', (() => { const b = JSON.parse(backup); return b.app_versie === VERSIE && b.kerncijfers.app_versie === VERSIE && Object.keys(b.kerncijfers.leningen).length === b.data.leningen.length; })());
+await js(`window.__b = ${JSON.stringify(backup)}`);
+const kiesTekst = async (expr) => js(`(async () => {
+  const dt = new DataTransfer();
+  dt.items.add(new File([${expr}], 'b.json', { type: 'application/json' }));
+  const i = document.getElementById('vergelijk'); i.files = dt.files; i.dispatchEvent(new Event('change'));
+  await new Promise((r) => setTimeout(r, 400));
+  return document.getElementById('vergelijking').innerText;
+})()`);
+t = await kiesTekst('window.__b');
+check('zelfde versie: niets te vergelijken', /dezelfde versie/.test(t), t);
+t = await kiesTekst(`(() => { const b = JSON.parse(window.__b); b.app_versie = '1.4.0'; b.kerncijfers.app_versie = '1.4.0'; return JSON.stringify(b); })()`);
+check('vorige versie zonder verschillen: alles gelijk', /Geen verschillen/.test(t), t);
+t = await kiesTekst(`(() => { const b = JSON.parse(window.__b); b.kerncijfers.app_versie = '1.4.0'; const k = Object.values(b.kerncijfers.leningen)[0]; k.saldo += 100; return JSON.stringify(b); })()`);
+await js('document.getElementById("vergelijking").scrollIntoView()');
+await foto('9-vergelijken');
+check('verschil wordt per lening getoond', /1 lening met verschillen/.test(t) && /Saldo/.test(t) && /Oud \(1\.4\.0\)/.test(t), t);
+t = await kiesTekst(`(() => { const b = JSON.parse(window.__b); delete b.kerncijfers; return JSON.stringify(b); })()`);
+check('oude back-up zonder kerncijfers: duidelijke melding', /geen kerncijfers/.test(t), t);
+check('vergelijken verandert de gegevens niet', (await ga('#/leningen')) === leningenVoor);
+
+// W-011: testbalk.
+await js(`import('./js/ui/omgeving.js').then((m) => m.markeerOmgeving('test'))`);
+await wacht(200);
+check('testomgeving: balk en andere kopkleur', await js('!!document.getElementById("testbalk") && document.body.classList.contains("testomgeving") && document.title.startsWith("TEST")'));
+await foto('10-testomgeving');
+await js(`import('./js/ui/omgeving.js').then((m) => m.markeerOmgeving('productie'))`);
+check('productie: geen testbalk', await js('!document.getElementById("testbalk")'));
 
 check('geen JavaScript-fouten', fouten.length === 0);
 if (fouten.length) console.log(fouten.join('\n'));

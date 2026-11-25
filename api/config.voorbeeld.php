@@ -29,4 +29,10 @@ return [
 
     // Naam die in de authenticator-app verschijnt.
     'app_naam' => 'Project Kull',
+
+    // Alleen voor de testomgeving (zie README, Testomgeving): zet beide aan.
+    // Een site waarvan het adres met test. begint, start alleen met
+    // 'omgeving' => 'test'; met 'hosts' draait de app alleen op die adressen.
+    // 'omgeving' => 'test',
+    // 'hosts' => ['test.jouwdomein.nl'],
 ];

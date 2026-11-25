@@ -73,8 +73,40 @@ function config(): array
         if (strlen($config['installatie_code']) < 12) {
             throw new ApiFout("De instelling 'installatie_code' moet minstens 12 tekens lang zijn.", 500);
         }
+        controleerOmgeving($config, $_SERVER['HTTP_HOST'] ?? '');
     }
     return $config;
+}
+
+/**
+ * W-011: voorkom dat een testsite de configuratie (en dus de database) van
+ * productie gebruikt, of andersom. Plesk zet een subdomein standaard naast
+ * httpdocs, waardoor "de map boven de webroot" dezelfde kan zijn als die van
+ * productie. Daarom, los van hoe de mappen zijn ingericht:
+ * - staat 'hosts' in de configuratie, dan draait de app alleen op die hosts;
+ * - een configuratie met 'omgeving' => 'test' moet 'hosts' hebben;
+ * - een host die met "test." begint, draait alleen met 'omgeving' => 'test'.
+ */
+function controleerOmgeving(array $config, string $hostKop): void
+{
+    $host = strtolower(preg_replace('/:\d+$/', '', trim($hostKop)));
+    $test = ($config['omgeving'] ?? 'productie') === 'test';
+    if (isset($config['hosts'])) {
+        $hosts = array_map('strtolower', (array)$config['hosts']);
+        if ($host !== '' && !in_array($host, $hosts, true)) {
+            throw new ApiFout('Dit configuratiebestand hoort niet bij deze website. Zie de README (testomgeving).', 500);
+        }
+    } elseif ($test) {
+        throw new ApiFout("Een configuratie voor de testomgeving moet 'hosts' noemen. Zie de README (testomgeving).", 500);
+    }
+    if (str_starts_with($host, 'test.') && !$test) {
+        throw new ApiFout("Deze website is een testomgeving, maar het configuratiebestand niet ('omgeving' => 'test' ontbreekt). Zie de README (testomgeving).", 500);
+    }
+}
+
+function omgeving(): string
+{
+    return (config()['omgeving'] ?? 'productie') === 'test' ? 'test' : 'productie';
 }
 
 // ---------------------------------------------------------------------------

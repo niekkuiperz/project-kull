@@ -203,3 +203,8 @@ body.alleen-lezen .knop.gevaar { display: none; }
 .kop-hulp-icoon { display: inline-flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 1px solid currentColor; font-size: 0.8rem; line-height: 1; }
 .gebruiker a.hint { color: #cfdbe6; text-decoration: none; }
 .gebruiker a.hint:hover { text-decoration: underline; }
+
+/* W-011: testomgeving onmiskenbaar anders */
+.testbalk { background: #b45309; color: #fff; font-weight: 700; text-align: center; padding: 0.45rem 1rem; letter-spacing: 0.02em; }
+body.testomgeving .kop { background: #7c2d12; }
+.melding.ok { background: #e7f5ec; border-color: #a7d7b8; color: #14532d; }

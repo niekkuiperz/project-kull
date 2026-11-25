@@ -12,6 +12,18 @@ import { VERSIE } from '../versie.js';
 
 export const VERSIES = [
   {
+    versie: '1.5.0', datum: '2026-11-25',
+    functioneel: [
+      'Een back-up bevat ook de kerncijfers per lening (saldo, achterstand, rente, aflossing, volgende termijn) en het versienummer van de app.',
+      'Onder Instellingen: Nieuwe versie controleren. Kies een back-up van de vorige versie; de app toont per lening oud en nieuw naast elkaar.',
+      'Er is een testomgeving voor nieuwe versies, met een oranje balk TESTOMGEVING op elk scherm.',
+    ],
+    veiligheid: [
+      'De testomgeving heeft een eigen database, eigen accounts en een eigen configuratie. De app weigert te starten als een testsite de configuratie van de echte administratie zou gebruiken.',
+      'De testomgeving is extra afgeschermd met een wachtwoord op de hele site.',
+    ],
+  },
+  {
     versie: '1.4.0', datum: '2026-11-25',
     functioneel: [
       'Te veel betaald: het bedrag gaat naar de open termijnen, oudste eerst, en elke volle termijn wordt verdeeld volgens het schema. Wat overblijft, kun je bij de ontvangst laten verwerken: naar de volgende termijn (rente eerst), als extra aflossing, terugstorten, of alles boven de eerste termijn als extra aflossing. Zonder keuze blijft het restant te beoordelen.',

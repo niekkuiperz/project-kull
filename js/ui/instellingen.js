@@ -1,9 +1,15 @@
-import { esc, download, meldingen } from './hulp.js';
+import { esc, download, meldingen, euro } from './hulp.js';
+import { verwerkAlles } from '../engine/administratie.js';
+import { kerncijfers, vergelijkKerncijfers } from '../engine/vergelijk.js';
+import { VERSIE } from '../versie.js';
+import { formatDatum } from '../engine/datum.js';
 import { legeAdministratie } from '../engine/administratie.js';
 import { vandaag } from '../engine/datum.js';
 
 export function toon(app, root) {
   const lokaal = app.opslag.modus === 'lokaal';
+  // W-003: testknoppen nooit op productie; wel in de proefmodus en (W-011) in de testomgeving.
+  const testknoppen = lokaal || app.opslag.omgeving === 'test';
   const bewerk = app.kanBewerken();
   root.innerHTML = `
     <h1>Instellingen</h1>
@@ -34,11 +40,18 @@ export function toon(app, root) {
     </section>
 
     <section>
+      <h2>Nieuwe versie controleren</h2>
+      <p>Kies een back-up die met de vorige versie is gemaakt. Deze versie rekent dezelfde gegevens opnieuw door, op dezelfde peildatum, en toont per lening wat er anders uitkomt. Elk verschil moet verklaard zijn voordat de nieuwe versie live gaat. De back-up wordt alleen in deze browser gelezen; er wordt niets opgeslagen of verstuurd.</p>
+      <div class="knoppen"><label class="knop secundair bestand">Back-up kiezen om te vergelijken<input type="file" id="vergelijk" accept="application/json,.json" hidden></label></div>
+      <div id="vergelijking"></div>
+    </section>
+
+    <section>
       <h2>Versiebeheer</h2>
       <div id="historie"><p class="leeg">Laden...</p></div>
     </section>
 
-    ${bewerk && lokaal ? `<section>
+    ${bewerk && testknoppen ? `<section>
       <h2>Testen</h2>
       <p>Laad een set verzonnen leningen en ontvangsten om de berekeningen en meldingen te bekijken. Dit vervangt alle huidige gegevens.</p>
       <div class="knoppen">
@@ -56,7 +69,12 @@ export function toon(app, root) {
   });
 
   root.querySelector('#export').addEventListener('click', () => {
-    const inhoud = JSON.stringify({ soort: 'leningadministratie-backup', gemaakt_op: new Date().toISOString(), versie: app.versie, data: app.data }, null, 2);
+    // W-011: de kerncijfers per lening reizen mee, zodat een volgende versie
+    // kan laten zien wat er door de nieuwe versie anders wordt.
+    const inhoud = JSON.stringify({
+      soort: 'leningadministratie-backup', gemaakt_op: new Date().toISOString(), versie: app.versie,
+      app_versie: VERSIE, kerncijfers: kerncijfers(app.data, app.verwerking, VERSIE), data: app.data,
+    }, null, 2);
     download(`leningadministratie-backup-${vandaag()}.json`, inhoud, 'application/json');
   });
 
@@ -71,6 +89,18 @@ export function toon(app, root) {
       if (await app.vervangAlles(data, 'Back-up teruggezet')) app.ga('#/');
     } catch (fout) {
       melding.innerHTML = meldingen([fout.message]);
+    }
+  });
+
+  root.querySelector('#vergelijk').addEventListener('change', async (e) => {
+    const bestand = e.target.files[0];
+    e.target.value = '';
+    if (!bestand) return;
+    const doel = root.querySelector('#vergelijking');
+    try {
+      doel.innerHTML = vergelijkingHtml(JSON.parse(await bestand.text()), app);
+    } catch (fout) {
+      doel.innerHTML = meldingen([fout.message]);
     }
   });
 
@@ -107,4 +137,37 @@ async function toonHistorie(app, el) {
   } catch (e) {
     el.innerHTML = `<div class="melding fout">${esc(e.message)}</div>`;
   }
+}
+
+// W-011: oud (uit de back-up) naast nieuw (deze versie).
+function vergelijkingHtml(json, app) {
+  if (json?.soort !== 'leningadministratie-backup' || !Array.isArray(json.data?.leningen)) {
+    throw new Error('Dit is geen back-up van de leningadministratie.');
+  }
+  const oud = json.kerncijfers;
+  if (!oud?.leningen || !oud.peildatum) {
+    throw new Error('Deze back-up bevat geen kerncijfers. Die zitten in back-ups vanaf versie 1.5.0; download een nieuwe back-up met de huidige versie op de server.');
+  }
+  const data = app.normaliseer(json.data);
+  const nieuw = kerncijfers(data, verwerkAlles(data, oud.peildatum), VERSIE);
+  const v = vergelijkKerncijfers(oud, nieuw);
+  const waarde = (soort, x) => (x === null || x === '' ? '' : soort === 'euro' ? euro(x) : soort === 'tekst' ? esc(formatDatum(x)) : esc(String(x)));
+  const kop = `<p>Back-up van ${esc(formatDatum(json.gemaakt_op.slice(0, 10)))}, gemaakt met versie <strong>${esc(oud.app_versie || '?')}</strong>, vergeleken met versie <strong>${esc(VERSIE)}</strong>, peildatum ${esc(formatDatum(oud.peildatum))}. ${data.leningen.length} leningen, ${data.ontvangsten.length} ontvangsten.</p>`;
+  if (oud.app_versie === VERSIE) {
+    return `${kop}<div class="melding waarschuwing">De back-up is met dezelfde versie gemaakt. Er valt niets te vergelijken; kies een back-up van de vorige versie.</div>`;
+  }
+  if (!v.metVerschil) return `${kop}<div class="melding ok">Geen verschillen: alle ${v.gelijk} leningen komen precies hetzelfde uit.</div>`;
+  const rijen = v.rijen.flatMap((r) => (r.alleen
+    ? [`<tr class="ernst-hoog"><td>${esc(r.nummer)}</td><td colspan="4">Komt alleen voor in ${r.alleen === 'oud' ? 'de oude' : 'de nieuwe'} berekening.</td></tr>`]
+    : r.verschillen.map((d, i) => `<tr>
+        <td>${i === 0 ? esc(r.nummer) : ''}</td>
+        <td>${esc(d.label)}</td>
+        <td class="getal">${waarde(d.soort, d.oud)}</td>
+        <td class="getal">${waarde(d.soort, d.nieuw)}</td>
+        <td class="getal">${d.verschil === null ? '' : d.soort === 'euro' ? euro(d.verschil) : esc(String(d.verschil))}</td>
+      </tr>`)));
+  return `${kop}
+    <div class="melding waarschuwing">${v.metVerschil} lening${v.metVerschil > 1 ? 'en' : ''} met verschillen, ${v.gelijk} gelijk. Verklaar elk verschil (bijvoorbeeld uit de wijzigingen in de Versiegeschiedenis) voordat de nieuwe versie live gaat.</div>
+    <table class="tabel compact"><thead><tr><th>Lening</th><th>Gegeven</th><th class="getal">Oud (${esc(oud.app_versie)})</th><th class="getal">Nieuw (${esc(VERSIE)})</th><th class="getal">Verschil</th></tr></thead>
+    <tbody>${rijen.join('')}</tbody></table>`;
 }

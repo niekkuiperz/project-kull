@@ -82,6 +82,35 @@ UPDATE kull_gebruikers SET totp_geheim = NULL, totp_laatste_stap = 0 WHERE email
 
 Bij de volgende keer inloggen koppel je de app opnieuw. Tip: maak twee beheerders aan, dan is dit nooit nodig.
 
+### Testomgeving (W-011)
+
+Elke nieuwe versie gaat door drie stappen: (1) lokaal alle tests en de proefmodus; (2) de testomgeving met een kopie van de echte gegevens; (3) productie, na akkoord. De testomgeving staat bij dezelfde hoster op een subdomein, met een **eigen database, eigen accounts en een eigen configuratiebestand**.
+
+Inrichten (bij Plesk):
+
+1. **Subdomein** `test.jouwdomein.nl` met als documentmap **`test.jouwdomein.nl/httpdocs`** (niet de standaard `test.jouwdomein.nl`). Dan is de map boven de webroot `test.jouwdomein.nl/`, en staat het configuratiebestand van de test los van dat van productie.
+2. **SSL** (Let's Encrypt) voor het subdomein.
+3. **Eigen database** met een eigen gebruiker en wachtwoord. Nooit de productiedatabase.
+4. **Configuratiebestand** `test.jouwdomein.nl/kull-config.php`, gebaseerd op `api/config.voorbeeld.php`, met een **eigen** `sleutel` en `installatie_code`, plus:
+   ```php
+   'omgeving' => 'test',
+   'hosts' => ['test.jouwdomein.nl'],
+   'app_naam' => 'Kuparium TEST',
+   ```
+5. **Extra wachtwoord op de hele site** via *Password-Protected Directories* in Plesk (map `/`), zodat de testsite niet eens het inlogscherm laat zien aan buitenstaanders.
+6. **Bestanden** uploaden zoals bij productie, met de versie die je wilt testen.
+7. **Eerste account** aanmaken met de installatiecode van de test, en de authenticator-app koppelen (een aparte invoer in de app, met de naam uit `app_naam`).
+
+Veiligheidsslot in de code: een site waarvan het adres met `test.` begint, start alleen met een configuratie met `'omgeving' => 'test'`; een testconfiguratie werkt alleen op de hosts in `'hosts'`. Raakt de mappenstructuur toch verkeerd, dan weigert de app te starten in plaats van de productiedatabase te gebruiken. De testomgeving toont op elk scherm, ook bij het inloggen, een oranje balk "TESTOMGEVING". Er gaat nooit e-mail uit vanuit de test (geldt ook voor W-007 zodra die er is).
+
+Per nieuwe versie:
+
+1. **Productie:** download een back-up (Instellingen). Sinds 1.5.0 bevat die ook de kerncijfers per lening zoals de huidige versie ze berekent.
+2. **Test:** zet de nieuwe versie neer en zet de back-up terug (Instellingen, Back-up terugzetten).
+3. **Verschillenoverzicht:** kies in de test onder Instellingen, *Nieuwe versie controleren*, dezelfde back-up. De nieuwe versie rekent de gegevens opnieuw door op de peildatum van de back-up en toont per lening saldo, achterstand, rente, aflossing en de volgende termijn, oud naast nieuw. Elk verschil moet verklaard zijn (uit de wijzigingen in de Versiegeschiedenis). Dit kan ook in de proefmodus, zonder server: de back-up wordt alleen in de browser gelezen.
+4. **Handmatig testen** in de test, daarna akkoord, dan uitrollen naar productie zoals gewoonlijk (back-up in Plesk, zip, controleren).
+5. **Opruimen:** klik na de uitrol in de test op *Alles leegmaken* (Instellingen; die knop bestaat alleen in de proefmodus en de testomgeving, nooit op productie), zodat echte gegevens niet langer dan nodig op twee plekken staan. Let op: eerdere versies blijven in Versiebeheer van de testdatabase staan. Wil je ook die weg, leeg dan in phpMyAdmin van de **testdatabase** de tabel `kull_versies`; controleer twee keer dat je in de testdatabase zit.
+
 ## Openbare repository: wat er nooit in mag
 
 Deze repository kan openbaar zijn. Alles wat erin staat, inclusief de volledige geschiedenis, is dan voor iedereen leesbaar en blijft vindbaar, ook als je het later verwijdert. Zet er daarom **nooit** in:
@@ -164,6 +193,7 @@ php -S 127.0.0.1:8795 -t . & node tests/ui_rooktest.mjs http://127.0.0.1:8795/  
 
 Het versienummer staat in `js/versie.js` en rechtsboven in de app. Werk bij elke versie ook `js/ui/versies.js` bij (de pagina Versiegeschiedenis): zonder namen, leningnummers, echte bedragen of namen van geldgevers, en bij beveiliging alleen wat beter werd, niet hoe iets te omzeilen was. Per versie: wensen kiezen uit de wensenlijst, lokaal bouwen en alle tests draaien, testen in de proefmodus, en pas na akkoord naar GitHub en de server. Vlak voor het uitrollen een database-export in Plesk en een back-upbestand uit de app.
 
+- **1.5.0** Testomgeving (W-011): veiligheidsslot zodat een testsite nooit de configuratie van productie gebruikt (instellingen `omgeving` en `hosts`), oranje balk "TESTOMGEVING" op elk scherm, back-up bevat de kerncijfers per lening en de appversie, en onder Instellingen *Nieuwe versie controleren*: oud en nieuw per lening naast elkaar. Geen databasewijziging.
 - **1.4.0** Te veel betaald gaat naar de open termijnen, oudste eerst, met een keuze voor het restant (volgende termijn, extra aflossing, terugstorten); hele ontvangst terugstorten kan ook; waarschuwing bij vooruitbetaalde rente na 30 juni van het volgende jaar (W-019). Herleidbaarheid: kolom "Betaald met" in het termijnschema en "Gebruikt voor" in de betalingshistorie, ook op de afdruk. Hulp staat rechts in de kop (W-023). Nieuwe pagina Versiegeschiedenis onder Hulp en via het versienummer, voor alle rollen, geanonimiseerd (W-024; inhoud in `js/ui/versies.js`). Onder Instellingen heet de lijst met opgeslagen gegevensversies nu Versiebeheer. Geen databasewijziging.
 - **1.3.0** Annuïtair rekent zoals in de praktijk: vaste aflossing (hoofdsom gedeeld door het aantal termijnen) plus vaste rente over de helft van de hoofdsom (W-022). Nieuwe afspraak na een verstreken einddatum neemt de openstaande aflossing mee. Beheerder kan een gebruiker verwijderen; de naam blijft in het logboek (W-020; nieuwe tabel `kull_verwijderde_gebruikers`). Beginstand: de eerste termijn is één periode na de beginstand, niet op de beginstanddatum zelf. Herstel: waarschuwingen bij het herberekenen na een extra aflossing gingen verloren.
 - **1.2.0** Wensformulier: iedere gebruiker kan een wens indienen, alleen beheerders zien ze, met een teller in het menu (W-006; nieuwe tabel `kull_wensen`). Datums alleen van 2000 tot en met 2200 (W-015). Hulp per scherm, bereikbaar via een vraagteken bij elke titel; menu "Werkinstructie" heet nu "Hulp" (W-016). De browser stelt in formulieren geen eerder getypte waarden meer voor, behalve bij inloggen (W-017). Eén lener per lening, gekozen uit een keuzelijst met zoekveld (W-018).

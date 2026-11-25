@@ -60,6 +60,8 @@ export const app = {
   gebruiker: null,
   verwerking: null,
   peildatum: vandaag(),
+  // W-011: om gegevens uit een back-up te kunnen doorrekenen zonder ze terug te zetten.
+  normaliseer: (data) => normaliseer(structuredClone(data)),
   root: null,
 
   toast(tekst, soort) {

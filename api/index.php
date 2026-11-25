@@ -63,6 +63,7 @@ switch ($actie) {
             'csrf' => $_SESSION['csrf'],
             'gebruiker' => ($g && $stap === 'klaar') ? publiekeGebruiker($g) : null,
             'app_naam' => $naam,
+            'omgeving' => omgeving(),
         ]);
 
     case 'installeren':

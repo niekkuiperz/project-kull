@@ -281,5 +281,17 @@ s, r = b2.get('gebruikers')
 nieuw_id = next((g['id'] for g in r['gebruikers'] if g['email'] == 'lezer@test.nl'), None)
 check('nieuw account krijgt een nieuw id', nieuw_id is not None and nieuw_id != lezer_id, nieuw_id)
 
+# ---- 1.5.0: W-011 testomgeving ------------------------------------------------
+s, r = b2.get('sessie')
+check('sessie meldt de omgeving (productie)', s == 200 and r.get('omgeving') == 'productie', r)
+# Een site op test.* mag nooit draaien met een configuratie zonder 'omgeving' => 'test'.
+req = urllib.request.Request(f'{BASIS}?actie=sessie', headers={'Host': 'test.kuparium.nl'})
+try:
+    with urllib.request.urlopen(req) as antw:
+        status, tekst = antw.status, antw.read().decode()
+except urllib.error.HTTPError as e:
+    status, tekst = e.code, e.read().decode()
+check('testhost met productieconfiguratie geweigerd', status == 500 and 'testomgeving' in tekst, (status, tekst[:200]))
+
 print(f'\n{sum(resultaten)} van {len(resultaten)} controles geslaagd')
 sys.exit(0 if all(resultaten) else 1)

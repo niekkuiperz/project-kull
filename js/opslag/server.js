@@ -1,3 +1,4 @@
+import { markeerOmgeving } from '../ui/omgeving.js';
 // Opslag via de eigen PHP-backend (map api/). Elke keer opslaan maakt een
 // nieuwe versie; wie wat mag, bepaalt de server.
 
@@ -51,6 +52,8 @@ export class ServerOpslag {
     const s = await this.verzoek('sessie');
     this.gebruikerInfo = s.gebruiker;
     this.appNaam = s.app_naam || this.appNaam;
+    this.omgeving = s.omgeving === 'test' ? 'test' : 'productie';
+    markeerOmgeving(this.omgeving);
     return s;
   }
 

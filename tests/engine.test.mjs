@@ -1,3 +1,4 @@
+import { kerncijfers, vergelijkKerncijfers, VELDEN } from '../js/engine/vergelijk.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { termijnDatum, plusMaanden, isGeldig } from '../js/engine/datum.js';
@@ -621,4 +622,43 @@ test('W-019: waarschuwing bij vooruitbetaalde rente na 30 juni van het volgende 
   assert.ok(!kort.signalen.some((s) => /30 juni 2027/.test(s.tekst)));
   const lang = verwerkLening(honderd, ontv(2200, null, '2026-12-20'), '2026-12-31');
   assert.ok(lang.signalen.some((s) => /30 juni 2027/.test(s.tekst)), JSON.stringify(lang.signalen));
+});
+
+// ---------------------------------------------------------------------------
+// Versie 1.5.0: W-011 verschillenoverzicht
+// ---------------------------------------------------------------------------
+test('W-011: kerncijfers van de testgegevens zijn volledig en reproduceerbaar', () => {
+  const v1 = verwerkAlles(testdata, '2026-11-20');
+  const k1 = kerncijfers(testdata, v1, 'x');
+  assert.equal(Object.keys(k1.leningen).length, testdata.leningen.length);
+  assert.equal(k1.peildatum, '2026-11-20');
+  for (const k of Object.values(k1.leningen)) for (const [veld] of VELDEN) assert.ok(veld in k, veld);
+  const k2 = kerncijfers(structuredClone(testdata), verwerkAlles(structuredClone(testdata), '2026-11-20'), 'y');
+  const v = vergelijkKerncijfers(k1, k2);
+  assert.equal(v.metVerschil, 0);
+  assert.equal(v.gelijk, testdata.leningen.length);
+});
+
+test('W-011: een andere uitkomst wordt per lening en per gegeven getoond', () => {
+  const oud = kerncijfers(testdata, verwerkAlles(testdata, '2026-11-20'), '1.4.0');
+  const nieuw = structuredClone(oud);
+  const [eerste, tweede] = Object.keys(nieuw.leningen);
+  nieuw.leningen[eerste].saldo += 1234;
+  nieuw.leningen[eerste].volgende_datum = '2099-01-01';
+  delete nieuw.leningen[tweede];
+  nieuw.leningen.extra = { nummer: 'X-1', saldo: 0 };
+  const v = vergelijkKerncijfers(oud, nieuw);
+  assert.equal(v.metVerschil, 3);
+  const r = v.rijen.find((x) => x.id === eerste);
+  assert.deepEqual(r.verschillen.map((d) => d.veld), ['saldo', 'volgende_datum']);
+  assert.equal(r.verschillen[0].verschil, 1234);
+  assert.equal(r.verschillen[1].verschil, null);
+  assert.equal(v.rijen.find((x) => x.id === tweede).alleen, 'oud');
+  assert.equal(v.rijen.find((x) => x.id === 'extra').alleen, 'nieuw');
+});
+
+test('W-011: kerncijfers volgen de peildatum, niet vandaag', () => {
+  const a = kerncijfers(testdata, verwerkAlles(testdata, '2026-06-30'), 'x');
+  const b = kerncijfers(testdata, verwerkAlles(testdata, '2026-11-20'), 'x');
+  assert.ok(vergelijkKerncijfers(a, b).metVerschil > 0);
 });
