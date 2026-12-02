@@ -93,7 +93,8 @@ function controleerOmgeving(array $config, string $hostKop): void
     $test = ($config['omgeving'] ?? 'productie') === 'test';
     if (isset($config['hosts'])) {
         $hosts = array_map('strtolower', (array)$config['hosts']);
-        if ($host !== '' && !in_array($host, $hosts, true)) {
+        // Ook zonder Host-kop weigeren: dan is niet vast te stellen welke site dit is.
+        if ($host === '' || !in_array($host, $hosts, true)) {
             throw new ApiFout('Dit configuratiebestand hoort niet bij deze website. Zie de README (testomgeving).', 500);
         }
     } elseif ($test) {
