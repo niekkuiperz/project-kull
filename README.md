@@ -182,12 +182,21 @@ Eerlijk overzicht van de stand bij oplevering:
 Geen bouwstap en geen afhankelijkheden: gewone HTML, CSS, JavaScript-modules en PHP. De QR-encoder van Kazuhiko Arase (MIT) zit in `js/vendor/`.
 
 ```bash
+node tests/alles.mjs                                                # alle suites plus testrapport per versie (zie hieronder)
 node --test tests/engine.test.mjs                                   # rekenkern
 KULL_CONFIG=/tmp/test-config.php php -S 127.0.0.1:8790 -t .        # app en API lokaal
 python3 tests/api_test.py http://127.0.0.1:8790/api/index.php       # API-test (lege testdatabase)
 python3 tests/aanval_test.py 127.0.0.1:8790 <ip>:8790 <sqlite-bestand>  # aanvalstests (lege testdatabase)
 php -S 127.0.0.1:8795 -t . & node tests/ui_rooktest.mjs http://127.0.0.1:8795/  # schermen in de proefmodus (vereist google-chrome)
 ```
+
+### Testplan en testrapport per versie
+
+`tests/eisen.mjs` is het testplan: elke eis uit het eisendocument (F, N), elke spelregel uit de startprompt (S) en elke wens (W) met de automatische tests die hem afdekken en de controles die met de hand moeten. `node tests/alles.mjs` draait alle suites lokaal (tijdelijke SQLite-databases, niets naar buiten), koppelt de uitkomsten aan de eisen en schrijft `tests/rapporten/testrapport-<versie>.md`. Het slaagt alleen als alle tests slagen, elk patroon in het testplan een test vindt en elke gebouwde eis getest wordt.
+
+Bij elke nieuwe versie: `GELDIG_VOOR` in `tests/eisen.mjs` gelijk maken aan `js/versie.js` (anders weigert `alles.mjs`), nieuwe eisen en wensen toevoegen, en nieuwe tests een naam geven die met het nummer begint (bijvoorbeeld `W-030: ...`). De vorige versie van het testplan staat in Git bij de vorige versie van de app; de rapporten blijven per versie in `tests/rapporten/`.
+
+In de testomgeving: `tests/acceptatie/vergelijk_omgevingen.js` in de console van productie en van de test plakken (na het terugzetten van de back-up). Het toont alleen aantallen en controlegetallen, geen namen of bedragen; gelijke controlegetallen betekenen dezelfde gegevens en dezelfde uitkomsten.
 
 ## Versies
 

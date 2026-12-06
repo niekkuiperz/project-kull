@@ -1,0 +1,161 @@
+// Testplan van Kuparium: elke eis en elke wens met de tests die hem afdekken.
+//
+// Bronnen: het eisendocument (F-01 t/m F-24, N-01 t/m N-08), de spelregels uit
+// de startprompt (S-01 en verder) en de wensenlijst (W-001 en verder). Per eis staat welke automatische tests hem afdekken
+// (suite plus een patroon op de naam van de test) en welke stappen met de
+// hand nodig zijn. tests/alles.mjs draait alle suites en schrijft per
+// app-versie een testrapport.
+//
+// Bij elke nieuwe app-versie:
+//   1. GELDIG_VOOR gelijk maken aan js/versie.js (anders weigert alles.mjs);
+//   2. nieuwe of gewijzigde eisen en wensen hier toevoegen of bijwerken;
+//   3. nieuwe tests een naam geven die met het nummer begint (bijvoorbeeld
+//      'W-030: ...'), zodat het patroon hieronder ze vindt.
+// De vorige versie van dit testplan staat in Git, bij de vorige versie van de app.
+//
+// Status: gebouwd (moet getest worden), deels (gebouwd met een bekende
+// beperking), gepland (nog niet gebouwd), te_beoordelen, vervallen.
+// Suites: engine (rekenkern), api, aanval (beveiliging, alleen lokaal),
+// ui (schermen in een onzichtbare Chrome).
+
+export const GELDIG_VOOR = '1.5.0';
+
+export const EISEN = [
+  // ---- Eisendocument: functioneel ------------------------------------------
+  { id: 'F-01', titel: 'Eén register van alle leningen met de afspraken', prio: 'Must', status: 'gebouwd',
+    auto: [['ui', /^overzicht laadt$/], ['ui', /^leningkaart .* laadt$/], ['engine', /^W-018/]],
+    hand: ['Nieuwe lening aanmaken met alle velden (lener, geldgever, soort contract, hoofdsom, ingangs- en einddatum, rente, frequentie, aflossingsvorm) en ze terugzien op de leningkaart.'] },
+  { id: 'F-02', titel: 'Lener één keer vastgelegd, kan meer leningen hebben', prio: 'Must', status: 'gebouwd',
+    auto: [['ui', /^keuzelijst met de huidige lener$/], ['ui', /^zoeken verbergt/]],
+    hand: ['Twee leningen aan dezelfde lener koppelen; beide staan bij die lener onder Leners.'] },
+  { id: 'F-03', titel: 'Status per lening; afgeloste leningen niet in het standaardoverzicht', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^kwijtschelding sluit de lening af$/]],
+    hand: ['Een lening op afgelost zetten: hij verdwijnt uit het standaardoverzicht van Leningen en blijft vindbaar met het filter.'] },
+  { id: 'F-04', titel: 'Wijzigingen in afspraken met ingangsdatum, historie zichtbaar', prio: 'Should', status: 'gebouwd',
+    auto: [['engine', /^renteherziening: nieuwe rente/], ['engine', /^extra opname verhoogt/], ['engine', /^W-022: (wijziging|renteherziening)/], ['ui', /^bewerkscherm toont kwijtschelding in wijzigingen$/]] },
+  { id: 'F-05', titel: 'Koppeling naar contract en map', prio: 'Should', status: 'gebouwd',
+    auto: [],
+    hand: ['Link naar contract en map invullen; de link opent. Een link met javascript: wordt geweigerd (ook getest in de XSS-test in de browser).'] },
+  { id: 'F-06', titel: 'Verwachte termijnen per lening: datum, rente, aflossing', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^W-022 annuïtair/], ['engine', /^lineair:/], ['engine', /^aflossingsvrij per kwartaal/], ['engine', /^beginstand/]] },
+  { id: 'F-07', titel: 'Frequenties week, maand, kwartaal, jaar; vormen annuïtair, lineair, aflossingsvrij', prio: 'Must', status: 'deels',
+    beperking: 'Jaarlijkse termijnen hebben geen eigen rekentest (alleen het voorstel voor de eerste vervaldatum). Vrij aflossen is opgegaan in aflossingsvrij (W-014).',
+    auto: [['engine', /^wekelijkse termijnen$/], ['engine', /^aflossingsvrij per kwartaal/], ['engine', /^datums: maandreeks/], ['ui', /^keuzelijst aflossingsvorm/]],
+    hand: ['Lening met jaarlijkse termijnen aanmaken en het schema op de leningkaart narekenen.'] },
+  { id: 'F-08', titel: 'Ontvangsten met de hand invoeren met controles', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^invoercontrole/], ['engine', /^bedragen lezen|^invoervelden|^handmatige verdeling/], ['ui', /^ontvangstenlijst laadt$/], ['ui', /^ontvangstdatum:/]] },
+  { id: 'F-09', titel: 'Waarschuwing bij dubbele invoer', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^invoercontrole: dubbele invoer/], ['engine', /^testdata: signalen .*dubbele invoer/]] },
+  { id: 'F-10', titel: 'Mutaties uit een bankexport inlezen', prio: 'Could', status: 'gepland', zie: 'W-004', auto: [] },
+  { id: 'F-11', titel: 'Bekende tegenrekeningen per lener als hulp bij invoer', prio: 'Should', status: 'gebouwd',
+    opmerking: 'Wordt aangepast door W-030 (alleen na een vraag toevoegen).',
+    auto: [['engine', /^invoercontrole: dubbele invoer en splitsing$/]],
+    hand: ['Ontvangst invoeren met een bekende IBAN: de lener wordt voorgesteld.'] },
+  { id: 'F-12', titel: 'Ontvangst gelijk aan termijn wordt verdeeld, afwijking gesignaleerd', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^ontvangst gelijk aan termijn/], ['engine', /^inhaalbetaling/], ['engine', /^termijn vooruit betaald/], ['engine', /^rente en aflossing apart betaald$/]] },
+  { id: 'F-13', titel: 'Eén betaling verdelen over meer leningen van dezelfde lener', prio: 'Should', status: 'gebouwd',
+    auto: [['engine', /splitsing$/]] },
+  { id: 'F-14', titel: 'Saldo per lening, lener, geldgever en totaal', prio: 'Must', status: 'gebouwd',
+    auto: [['ui', /^overzicht laadt$/], ['engine', /^jaaroverzicht sluit/]],
+    hand: ['Op het Overzicht tellen de saldi per geldgever op tot het totaal.'] },
+  { id: 'F-15', titel: 'Afwijkingen signaleren; achterstand na een maand', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^achterstand pas een maand/], ['engine', /^testdata: signalen/]] },
+  { id: 'F-16', titel: 'Overzicht "aandacht nodig" met verschil in euro', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^testdata: signalen/], ['ui', /^overzicht laadt$/], ['ui', /^afwijkende ontvangst blijft zichtbaar/]] },
+  { id: 'F-17', titel: 'Signalering van naderende renteherzienings- en einddata', prio: 'Could', status: 'gebouwd',
+    auto: [],
+    hand: ['In de testgegevens staat een renteherziening binnenkort: die verschijnt als "Ter info" onder Aandacht nodig.'] },
+  { id: 'F-18', titel: 'Jaaroverzicht per geldgever voor de accountant', prio: 'Must', status: 'gebouwd',
+    auto: [['engine', /^jaaroverzicht sluit/], ['engine', /^W-002: kwijtschelding in het jaaroverzicht/], ['ui', /^rapporten laden$/]],
+    hand: ['Jaaroverzicht als PDF en CSV downloaden en openen.'] },
+  { id: 'F-19', titel: 'Afdrukbare leningkaart', prio: 'Must', status: 'gebouwd',
+    auto: [['ui', /^leningkaart .* laadt$/], ['ui', /^leningkaart: kolommen Betaald met/]],
+    hand: ['Leningkaart afdrukken (afdrukvoorbeeld).'] },
+  { id: 'F-20', titel: 'Jaaroverzicht per lener', prio: 'Should', status: 'gebouwd',
+    auto: [['engine', /^testdata: signalen/]],
+    opmerking: 'Getest binnen de test "testdata: signalen ..."; de naam van die test noemt het niet.' },
+  { id: 'F-21', titel: 'Rollen beheerder, eigenaar (bewerken), lezer', prio: 'Must', status: 'gebouwd',
+    auto: [['api', /^lezer kan/], ['api', /^lezer ziet/], ['aanval', /./]] },
+  { id: 'F-22', titel: 'Online te gebruiken vanaf elke computer', prio: 'Must', status: 'gebouwd',
+    auto: [],
+    hand: ['Productie en test openen vanaf een andere computer of telefoon en inloggen.'] },
+  { id: 'F-23', titel: 'Extra aflossing verlaagt de rente bij elke aflossingsvorm', prio: 'Must', status: 'gebouwd', zie: 'W-001',
+    auto: [['engine', /^W-001/]] },
+  { id: 'F-24', titel: 'Gedeeltelijke kwijtschelding of schenking', prio: 'Should', status: 'gebouwd', zie: 'W-002',
+    auto: [['engine', /^W-002/]] },
+
+  // ---- Eisendocument: niet-functioneel --------------------------------------
+  { id: 'N-01', titel: 'Alleen benoemde personen met een eigen account', prio: 'Must', status: 'gebouwd',
+    auto: [['api', /installatie|gebruikers|toegevoegd/], ['aanval', /./]] },
+  { id: 'N-02', titel: 'Tweestapsverificatie op alle accounts', prio: 'Must', status: 'gebouwd',
+    auto: [['api', /tweestapsverificatie|code|app gekoppeld/]] },
+  { id: 'N-03', titel: 'Eerdere stand terugzetten, plus kopie op een tweede plek', prio: 'Must', status: 'gebouwd',
+    opmerking: 'Wordt omgebouwd door W-031 (Datamutaties).',
+    auto: [['api', /versie/], ['ui', /^back-up bevat kerncijfers/]],
+    hand: ['Back-up downloaden en op een tweede, losse plek bewaren.'] },
+  { id: 'N-04', titel: 'Rekenregels beschermd tegen per ongeluk overschrijven', prio: 'Must', status: 'gebouwd',
+    auto: [['api', /^lezer kan niet opslaan$/], ['api', /^ongeldige gegevens geweigerd$/]] },
+  { id: 'N-05', titel: 'Overzicht per lening en per geldgever naar PDF of papier', prio: 'Must', status: 'gebouwd',
+    auto: [['ui', /^rapporten laden$/]],
+    hand: ['Jaaroverzicht en leningkaart als PDF opslaan via afdrukken.'] },
+  { id: 'N-06', titel: 'Maandelijkse verwerking binnen ongeveer een uur', prio: 'Should', status: 'gebouwd',
+    auto: [],
+    hand: ['Bij de eerste echte maandverwerking de tijd noteren.'] },
+  { id: 'N-07', titel: 'Werkinstructie', prio: 'Must', status: 'gebouwd',
+    auto: [['ui', /^hulp laadt met werkinstructie/]] },
+  { id: 'N-08', titel: 'Bewaren zolang de fiscale bewaarplicht vraagt', prio: 'Must', status: 'gepland', zie: 'W-012', auto: [] },
+
+  // ---- Startprompt: beveiliging en algemeen ---------------------------------
+  { id: 'S-01', titel: 'Beveiliging: sessies, CSRF, blokkade, wachtwoordregels, logboek, https (startprompt)', status: 'gebouwd',
+    auto: [['api', /CSRF|wachtwoord|blokk|herstel|logboek|uitloggen|logt |geheim|otpauth|GET geweigerd|text\/plain|hoofdletters|onbekende rol|onbekend e-mailadres/], ['aanval', /./]] },
+  { id: 'S-02', titel: 'API weigert ongeldige verzoeken en houdt gegevens consistent', status: 'gebouwd',
+    auto: [['api', /als tekst geweigerd|geeft 404|lege administratie|nieuw id|niet meer in de lijst/]] },
+  { id: 'S-03', titel: 'Schermen zonder JavaScript-fouten, versienummer zichtbaar', status: 'gebouwd',
+    auto: [['ui', /JavaScript-fouten|^versienummer zichtbaar$/]] },
+
+  // ---- Wensenlijst --------------------------------------------------------
+  { id: 'W-001', titel: 'Extra aflossing verlaagt de rente bij elke vorm', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-001/]] },
+  { id: 'W-002', titel: 'Gedeeltelijke kwijtschelding of schenking', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-002/], ['ui', /kwijtschelding/]] },
+  { id: 'W-003', titel: 'Testknoppen alleen in proefmodus en testomgeving', status: 'gebouwd', sinds: '1.1.0',
+    auto: [['ui', /^proefmodus: testknoppen zichtbaar$/]],
+    hand: ['Op productie onder Instellingen: geen knoppen "Fictieve testgegevens laden" en "Alles leegmaken".'] },
+  { id: 'W-004', titel: 'Afschrift inlezen (camt.053)', status: 'gepland', auto: [] },
+  { id: 'W-005', titel: 'Einddatum niet altijd verplicht', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-005/], ['ui', /einddatum/i]] },
+  { id: 'W-006', titel: 'Wensformulier', status: 'gebouwd', sinds: '1.2.0', auto: [['api', /wens|status is bijgewerkt|onbekende status/], ['ui', /wens|teller/]] },
+  { id: 'W-007', titel: 'E-mail bij verdacht inloggen', status: 'gepland', auto: [] },
+  { id: 'W-008', titel: 'Altijd minstens één beheerder', status: 'gebouwd', sinds: '1.1.0',
+    auto: [['api', /^beheerder kan eigen rol niet verlagen$/], ['api', /^beheerder kan zichzelf niet verwijderen$/]] },
+  { id: 'W-009', titel: 'Goed bruikbaar op een telefoon', status: 'gepland', auto: [] },
+  { id: 'W-010', titel: 'Wie een ontvangst invoerde en wijzigde', status: 'gebouwd', sinds: '1.1.0',
+    auto: [['ui', /gewijzigd door/], ['ui', /^knop Wijzigen in lijst$/]] },
+  { id: 'W-011', titel: 'Testomgeving en vaste werkwijze voor uitrollen', status: 'gebouwd', sinds: '1.5.0',
+    auto: [['engine', /^W-011/], ['ui', /vergelijk|Nieuwe versie controleren|testomgeving|testbalk|kerncijfers|verschil|alles gelijk/], ['api', /omgeving|testhost/]],
+    hand: [
+      'Testomgeving: oranje balk, versie van de nieuwe app rechtsboven, inloggen met een eigen testaccount.',
+      'Back-up van productie terugzetten in de test en tests/acceptatie/vergelijk_omgevingen.js in beide omgevingen draaien: alle controlegetallen gelijk, behalve waar de Versiegeschiedenis een verschil verklaart.',
+    ] },
+  { id: 'W-012', titel: 'AVG, cookies en bewaartermijnen', status: 'gepland', auto: [] },
+  { id: 'W-013', titel: 'Termijnen standaard aan het einde van de maand', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-013/], ['ui', /eerste vervaldatum/]] },
+  { id: 'W-014', titel: 'Vrij aflossen opgegaan in aflossingsvrij', status: 'gebouwd', sinds: '1.1.1',
+    auto: [['engine', /vrij aflossen|tussendoor/i], ['ui', /vrij aflossen|aflossingsvorm|V-1/i]] },
+  { id: 'W-015', titel: 'Alleen datums van 2000 tot en met 2200', status: 'gebouwd', sinds: '1.2.0', auto: [['engine', /^W-015/], ['ui', /2000|1999/]] },
+  { id: 'W-016', titel: 'Hulp bij alle schermen', status: 'gebouwd', sinds: '1.2.0', auto: [['ui', /^hulp |vraagteken/]] },
+  { id: 'W-017', titel: 'Geen browsersuggesties in formulieren', status: 'gebouwd', sinds: '1.2.0',
+    auto: [['ui', /^formulier zonder browsersuggesties$/]],
+    hand: ['In Chrome nagaan dat bij een bedragveld geen eerder getypte waarden verschijnen.'] },
+  { id: 'W-018', titel: 'Eén lener per lening uit een keuzelijst', status: 'gebouwd', sinds: '1.2.0', auto: [['engine', /^W-018/], ['ui', /lener/]] },
+  { id: 'W-019', titel: 'Te veel betaald verdelen over volgende termijnen', status: 'gebouwd', sinds: '1.4.0',
+    auto: [['engine', /^W-019/], ['ui', /te veel betaald|Betaald met|ontvangstdatum per termijn/]] },
+  { id: 'W-020', titel: 'Gebruiker verwijderen door de beheerder', status: 'gebouwd', sinds: '1.3.0', auto: [['api', /verwijder/]] },
+  { id: 'W-021', titel: 'Lening verwijderen, ook met ontvangsten', status: 'vervallen', auto: [] },
+  { id: 'W-022', titel: 'Annuïtair zoals in de praktijk', status: 'gebouwd', sinds: '1.3.0', auto: [['engine', /^W-022/]] },
+  { id: 'W-023', titel: 'Hulp rechts bovenin', status: 'gebouwd', sinds: '1.4.0', auto: [['ui', /Hulp/]] },
+  { id: 'W-024', titel: 'Versiegeschiedenis onder Hulp', status: 'gebouwd', sinds: '1.4.0', auto: [['ui', /[Vv]ersiegeschiedenis|per versie/]] },
+  { id: 'W-025', titel: 'Sessie verlopen: gegevens afschermen, invoer niet kwijt', status: 'gepland', auto: [] },
+  { id: 'W-026', titel: 'Annuïtair als echte annuïteit tonen', status: 'te_beoordelen', auto: [] },
+  { id: 'W-027', titel: 'Totalen boven de tabel Leningen', status: 'te_beoordelen', auto: [] },
+  { id: 'W-028', titel: 'Overzicht als dashboard', status: 'te_beoordelen', auto: [] },
+  { id: 'W-029', titel: 'Bedrag van de acties op het Overzicht', status: 'te_beoordelen', auto: [] },
+  { id: 'W-030', titel: 'IBAN alleen na een vraag aan een lener toevoegen', status: 'gepland', auto: [] },
+  { id: 'W-031', titel: 'Datamutaties in plaats van Versiebeheer', status: 'gepland', auto: [] },
+];
