@@ -100,6 +100,12 @@ try {
     suites.push({ naam: 'aanval', titel: 'Aanvalstests (lokaal)', code: r.code, tests: leesOkFout(r.uit) });
   }
 
+  console.log('Rechten per rol ...');
+  server('127.0.0.1:8796', config('rollen'));
+  await wacht(800);
+  r = await draai('node', ['tests/rollen_test.mjs', 'http://127.0.0.1:8796/']);
+  suites.push({ naam: 'rollen', titel: 'Rechten per rol (API en schermen)', code: r.code, tests: leesOkFout(r.uit) });
+
   console.log('Schermen ...');
   server('127.0.0.1:8795', null);
   await wacht(800);

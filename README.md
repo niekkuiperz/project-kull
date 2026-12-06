@@ -188,6 +188,7 @@ KULL_CONFIG=/tmp/test-config.php php -S 127.0.0.1:8790 -t .        # app en API 
 python3 tests/api_test.py http://127.0.0.1:8790/api/index.php       # API-test (lege testdatabase)
 python3 tests/aanval_test.py 127.0.0.1:8790 <ip>:8790 <sqlite-bestand>  # aanvalstests (lege testdatabase)
 php -S 127.0.0.1:8795 -t . & node tests/ui_rooktest.mjs http://127.0.0.1:8795/  # schermen in de proefmodus (vereist google-chrome)
+KULL_CONFIG=/tmp/rollen-config.php php -S 127.0.0.1:8796 -t . & node tests/rollen_test.mjs http://127.0.0.1:8796/  # rechten per rol: lezer en eigenaar via API en schermen (lege testdatabase)
 ```
 
 ### Testplan en testrapport per versie

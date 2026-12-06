@@ -16,7 +16,7 @@
 // Status: gebouwd (moet getest worden), deels (gebouwd met een bekende
 // beperking), gepland (nog niet gebouwd), te_beoordelen, vervallen.
 // Suites: engine (rekenkern), api, aanval (beveiliging, alleen lokaal),
-// ui (schermen in een onzichtbare Chrome).
+// rollen (rechten per rol, API en schermen), ui (schermen in een onzichtbare Chrome).
 
 export const GELDIG_VOOR = '1.5.0';
 
@@ -75,7 +75,8 @@ export const EISEN = [
     auto: [['engine', /^testdata: signalen/]],
     opmerking: 'Getest binnen de test "testdata: signalen ..."; de naam van die test noemt het niet.' },
   { id: 'F-21', titel: 'Rollen beheerder, eigenaar (bewerken), lezer', prio: 'Must', status: 'gebouwd',
-    auto: [['api', /^lezer kan/], ['api', /^lezer ziet/], ['aanval', /./]] },
+    opmerking: 'Sinds 06-12-2026 met een eigen suite (tests/rollen_test.mjs): per rol elke handeling die niet mag, via de API en in de schermen, ook geforceerd vanuit de browser.',
+    auto: [['api', /^lezer kan/], ['api', /^lezer ziet/], ['aanval', /./], ['rollen', /./]] },
   { id: 'F-22', titel: 'Online te gebruiken vanaf elke computer', prio: 'Must', status: 'gebouwd',
     auto: [],
     hand: ['Productie en test openen vanaf een andere computer of telefoon en inloggen.'] },
@@ -94,7 +95,7 @@ export const EISEN = [
     auto: [['api', /versie/], ['ui', /^back-up bevat kerncijfers/]],
     hand: ['Back-up downloaden en op een tweede, losse plek bewaren.'] },
   { id: 'N-04', titel: 'Rekenregels beschermd tegen per ongeluk overschrijven', prio: 'Must', status: 'gebouwd',
-    auto: [['api', /^lezer kan niet opslaan$/], ['api', /^ongeldige gegevens geweigerd$/]] },
+    auto: [['api', /^lezer kan niet opslaan$/], ['api', /^ongeldige gegevens geweigerd$/], ['rollen', /opslaan|terugzetten|wijzigen via de app/]] },
   { id: 'N-05', titel: 'Overzicht per lening en per geldgever naar PDF of papier', prio: 'Must', status: 'gebouwd',
     auto: [['ui', /^rapporten laden$/]],
     hand: ['Jaaroverzicht en leningkaart als PDF opslaan via afdrukken.'] },

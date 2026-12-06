@@ -1,6 +1,6 @@
 # Testrapport Kuparium 1.5.0
 
-Gedraaid op 2026-12-06 21:10 UTC, commit 21c74b4, testplan voor versie 1.5.0.
+Gedraaid op 2026-12-06 21:38 UTC, commit 49c4b54, testplan voor versie 1.5.0.
 
 **Uitslag: GESLAAGD**
 
@@ -9,8 +9,9 @@ Gedraaid op 2026-12-06 21:10 UTC, commit 21c74b4, testplan voor versie 1.5.0.
 | Rekenkern | 58 | 58 |
 | API | 78 | 78 |
 | Aanvalstests (lokaal) | 46 | 46 |
+| Rechten per rol (API en schermen) | 73 | 73 |
 | Schermen (proefmodus) | 63 | 63 |
-| **Samen** | **245** | **245** |
+| **Samen** | **318** | **318** |
 
 ## Per eis
 
@@ -36,14 +37,14 @@ Gedraaid op 2026-12-06 21:10 UTC, commit 21c74b4, testplan voor versie 1.5.0.
 | F-18 | Jaaroverzicht per geldgever voor de accountant (Must) | gebouwd | 3 van 3 | geslaagd |
 | F-19 | Afdrukbare leningkaart (Must) | gebouwd | 2 van 2 | geslaagd |
 | F-20 | Jaaroverzicht per lener (Should) | gebouwd | 1 van 1 | geslaagd |
-| F-21 | Rollen beheerder, eigenaar (bewerken), lezer (Must) | gebouwd | 53 van 53 | geslaagd |
+| F-21 | Rollen beheerder, eigenaar (bewerken), lezer (Must) | gebouwd | 126 van 126 | geslaagd |
 | F-22 | Online te gebruiken vanaf elke computer (Must) | gebouwd |  | alleen met de hand |
 | F-23 | Extra aflossing verlaagt de rente bij elke aflossingsvorm (Must) | gebouwd, zie W-001 | 5 van 5 | geslaagd |
 | F-24 | Gedeeltelijke kwijtschelding of schenking (Should) | gebouwd, zie W-002 | 3 van 3 | geslaagd |
 | N-01 | Alleen benoemde personen met een eigen account (Must) | gebouwd | 55 van 55 | geslaagd |
 | N-02 | Tweestapsverificatie op alle accounts (Must) | gebouwd | 7 van 7 | geslaagd |
 | N-03 | Eerdere stand terugzetten, plus kopie op een tweede plek (Must) | gebouwd | 7 van 7 | geslaagd |
-| N-04 | Rekenregels beschermd tegen per ongeluk overschrijven (Must) | gebouwd | 2 van 2 | geslaagd |
+| N-04 | Rekenregels beschermd tegen per ongeluk overschrijven (Must) | gebouwd | 6 van 6 | geslaagd |
 | N-05 | Overzicht per lening en per geldgever naar PDF of papier (Must) | gebouwd | 1 van 1 | geslaagd |
 | N-06 | Maandelijkse verwerking binnen ongeveer een uur (Should) | gebouwd |  | alleen met de hand |
 | N-07 | Werkinstructie (Must) | gebouwd | 1 van 1 | geslaagd |
@@ -111,6 +112,7 @@ Vink af in de testomgeving voordat de versie naar productie gaat.
 - F-07: Jaarlijkse termijnen hebben geen eigen rekentest (alleen het voorstel voor de eerste vervaldatum). Vrij aflossen is opgegaan in aflossingsvrij (W-014).
 - F-11: Wordt aangepast door W-030 (alleen na een vraag toevoegen).
 - F-20: Getest binnen de test "testdata: signalen ..."; de naam van die test noemt het niet.
+- F-21: Sinds 06-12-2026 met een eigen suite (tests/rollen_test.mjs): per rol elke handeling die niet mag, via de API en in de schermen, ook geforceerd vanuit de browser.
 - N-03: Wordt omgebouwd door W-031 (Datamutaties).
 
 ## Tests zonder gekoppelde eis
