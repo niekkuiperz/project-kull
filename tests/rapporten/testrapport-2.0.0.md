@@ -1,6 +1,6 @@
 # Testrapport Kuparium 2.0.0
 
-Gedraaid op 2026-12-07 14:33 UTC, commit 3afb308, testplan voor versie 2.0.0.
+Gedraaid op 2026-12-07 17:04 UTC, commit a77634c, testplan voor versie 2.0.0.
 
 **Uitslag: GESLAAGD**
 
@@ -108,7 +108,14 @@ Vink af in de testomgeving voordat de versie naar productie gaat.
 - [ ] W-004: Op de testomgeving de echte zip van beide rekeningen inlezen (nooit in de repository) en per rekening beoordelen hoe vaak het voorstel klopte.
 - [ ] W-004: W-004/V-14: op alle echte bestanden nagaan dat het kenmerk van de bank per rekening uniek is over de tijd (kenmerken tellen, geen namen of bedragen noteren).
 - [ ] W-004: Op de testomgeving een dagafschrift inlezen, op een andere computer verder nalopen zonder de zip opnieuw te kiezen.
-- [ ] W-004: W-004/T-01 tot en met T-03 (testbevindingen 07-12-2026): met het fictieve testbestand op de testomgeving nalopen of het scherm zonder uitleg te begrijpen is: lijst plus detail, de hoofdknop volgt het voorstel, de termijn rond de ontvangstdatum klopt met het schema van de lening, op een smal scherm staan lijst en betaling onder elkaar.
+- [ ] W-004: Hertest testbevindingen W-004/T-01 tot en met T-06 (07-12-2026), op de testomgeving met het fictieve testbestand test-camt053-januari-2026.zip. Voorbereiding: Ctrl+F5; Instellingen, Alles leegmaken, Fictieve testgegevens laden; bij de geldgevers de eigen rekeningen NL00TEST0000000901 (Privé) en NL00TEST0000000902 (BV) invullen; onder Afschrift inlezen, Beheer, Bewaarde afschriften verwijderen; dan Afschriften toevoegen met de zip.
+- [ ] W-004: T-03: na het toevoegen een korte melding per rekening (6 en 5 nieuwe betalingen), een kaart per rekening (ingelezen tot nog niets, afschriften sluiten aan), tabbladen Te beoordelen (11) en Afgehandeld, links de lijst met eerst Privé en dan BV, de bovenste betaling geopend en gemarkeerd; zonder uitleg te begrijpen; op een smal scherm staan lijst en betaling onder elkaar.
+- [ ] W-004: T-01: bij de eerste betaling (Fam. Jansen, 02-01-2026, € 250,00) is het voorstel al ingevoerd, de hoofdknop Koppelen aan ontvangst van 01-01-2026, Toch een nieuwe ontvangst maken een gewone knop, het formulier ingeklapt, het vinkje IBAN onthouden direct onder Geen lening, Later beslissen los rechts. Koppelen maakt geen tweede ontvangst (onder Afgehandeld: gekoppeld).
+- [ ] W-004: T-06: een lagere betaling kiezen (Stichting Voorbeeld, 05-01-2026) en Later beslissen: daarna opent de bovenste betaling die niet op later staat (Fam. Bakker, 02-01-2026), niet de betaling eronder. Privé blijft de hele tijd boven BV staan, ook tijdens het afhandelen van de BV-betalingen.
+- [ ] W-004: T-02: bij Fam. Jansen, 08-01-2026, € 500,00 (Extra aflossing) staat in de kolom Termijn rond deze datum: termijn 01-01-2026, € 250,00, rente € 41,67, aflossing € 208,33, al voldaan, en de eerstvolgende open termijn 01-12-2026 (de fictieve testgegevens hebben ontvangsten tot en met november).
+- [ ] W-004: T-05: bij K. Peters, 07-01-2026, € 1.000,00 (Aflossing L-007) geen voorstel maar Kies zelf, met als reden dat L-007 al afgelost is; zonder het vinkje Toon ook afgeloste leningen staat L-007 niet in de lijst (melding geen lopende lening), met het vinkje wel, en na weer uitzetten is hij weg.
+- [ ] W-004: T-04: bij K. Peters met het vinkje aan en L-007 gekozen de vraag Deze IBAN staat nog niet bij K. Peters. Toevoegen?: de vraag binnen het kader, de keuzerondjes op gewone maat links naast hun tekst, elke keuze op een eigen regel. Zelfde controle bij Invoer, Ontvangst invoeren met een onbekende IBAN.
+- [ ] W-004: Na de hertest: Instellingen, Alles leegmaken, Fictieve testgegevens laden, en onder Afschrift inlezen, Beheer, Bewaarde afschriften verwijderen.
 - [ ] W-011: Testomgeving: oranje balk, versie van de nieuwe app rechtsboven, inloggen met een eigen testaccount.
 - [ ] W-011: Back-up van productie terugzetten in de test en tests/acceptatie/vergelijk_omgevingen.js in beide omgevingen draaien: alle controlegetallen gelijk, behalve waar de Versiegeschiedenis een verschil verklaart.
 - [ ] W-011: Direct na de vergelijking de testomgeving opnieuw laden met de fictieve testgegevens (Instellingen, Alles leegmaken, dan Fictieve testgegevens laden) en nagaan dat er geen echte leners of leningen meer staan. Alle andere controles met de hand gebeuren daarna op de fictieve testgegevens. Let op: de teruggezette kopie blijft in de datamutaties van de testdatabase staan; zie README, Opruimen.
