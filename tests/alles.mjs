@@ -14,7 +14,7 @@
 // minstens één test vindt en elke gebouwde eis getest wordt.
 
 import { spawn, execSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { VERSIE } from '../js/versie.js';
@@ -104,6 +104,14 @@ try {
     r = await draai('python3', ['tests/aanval_test.py', '127.0.0.1:8793', ip ? `${ip}:8793` : '', join(map, 'aanval.sqlite')]);
     suites.push({ naam: 'aanval', titel: 'Aanvalstests (lokaal)', code: r.code, tests: leesOkFout(r.uit) });
   }
+
+  console.log('Sessie ...');
+  const sessieConfig = config('sessie');
+  writeFileSync(sessieConfig, readFileSync(sessieConfig, 'utf8').replace("'achter_proxy' => false,", "'achter_proxy' => false,\n  'sessie_inactief' => 4,"));
+  server('127.0.0.1:8797', sessieConfig);
+  await wacht(800);
+  r = await draai('python3', ['tests/sessie_test.py', 'http://127.0.0.1:8797/api/index.php']);
+  suites.push({ naam: 'sessie', titel: 'Sessie (W-025)', code: r.code, tests: leesOkFout(r.uit) });
 
   console.log('Rechten per rol ...');
   server('127.0.0.1:8796', config('rollen'));

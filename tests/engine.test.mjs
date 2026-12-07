@@ -5,7 +5,7 @@ import { termijnDatum, plusMaanden, isGeldig } from '../js/engine/datum.js';
 import { leesBedrag } from '../js/engine/geld.js';
 import { verwerkLening } from '../js/engine/verwerking.js';
 import {
-  verwerkAlles, jaaroverzichtGeldgevers, jaaroverzichtLener, controleerOntvangst, stelLenerVoor, legeAdministratie,
+  verwerkAlles, jaaroverzichtGeldgevers, jaaroverzichtLener, controleerOntvangst, stelLenerVoor, legeAdministratie, ibanStatus,
 } from '../js/engine/administratie.js';
 import { testdata } from '../js/testdata.js';
 
@@ -661,4 +661,14 @@ test('W-011: kerncijfers volgen de peildatum, niet vandaag', () => {
   const a = kerncijfers(testdata, verwerkAlles(testdata, '2026-06-30'), 'x');
   const b = kerncijfers(testdata, verwerkAlles(testdata, '2026-11-20'), 'x');
   assert.ok(vergelijkKerncijfers(a, b).metVerschil > 0);
+});
+
+test('W-030: status van een IBAN ten opzichte van de gekozen lener', () => {
+  const leners = [{ id: 'a', naam: 'A (fictief)', tegenrekeningen: ['NL00 TEST 0000 0000 11'] }, { id: 'b', naam: 'B (fictief)', tegenrekeningen: [] }];
+  assert.equal(ibanStatus('', 'a', leners).soort, 'leeg');
+  assert.equal(ibanStatus('nl00test0000000011', 'a', leners).soort, 'bekend');
+  const andere = ibanStatus('NL00 TEST 0000 0000 11', 'b', leners);
+  assert.equal(andere.soort, 'andere');
+  assert.equal(andere.lener.id, 'a');
+  assert.equal(ibanStatus('NL00 TEST 0000 0000 12', 'b', leners).soort, 'nieuw');
 });

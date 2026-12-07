@@ -64,6 +64,21 @@ export class ServerOpslag {
   verifieer(code) { return this.verzoek('totp', { methode: 'POST', gegevens: { code } }); }
   wijzigWachtwoord(nieuw, huidig) { return this.verzoek('wachtwoord', { methode: 'POST', gegevens: { nieuw, huidig } }); }
 
+  // W-025: nagaan of de sessie nog geldig is, zonder hem te verlengen.
+  async sessieGeldig() {
+    try {
+      const r = await this.verzoek('sessie_status');
+      return r.ingelogd === true;
+    } catch {
+      return true; // geen verbinding: niet afschermen op een netwerkfout
+    }
+  }
+
+  // W-025: typen en klikken tellen als activiteit; verlengt de sessie.
+  async meldActiviteit() {
+    try { await this.verzoek('sessie'); } catch { /* volgende controle vangt het op */ }
+  }
+
   async uitloggen() {
     try { await this.verzoek('uitloggen', { methode: 'POST' }); } catch { /* sessie was al weg */ }
   }

@@ -7,7 +7,7 @@ declare(strict_types=1);
 const MAX_POGINGEN_ACCOUNT = 5;      // mislukte pogingen per e-mailadres...
 const MAX_POGINGEN_IP = 20;          // ...en per IP-adres...
 const POGING_VENSTER = 900;          // ...binnen 15 minuten
-const SESSIE_INACTIEF = 1800;        // 30 minuten zonder activiteit: uitloggen
+const SESSIE_INACTIEF = 600;         // W-025: 10 minuten zonder activiteit: uitloggen
 const SESSIE_MAXIMAAL = 43200;       // na 12 uur altijd opnieuw inloggen
 const MIN_WACHTWOORD = 12;
 const MAX_DATA_BYTES = 5_000_000;
@@ -341,15 +341,20 @@ function startSessie(): void
     session_start();
 
     $nu = time();
+    // W-025: de grens is in te stellen voor tests (sessie_inactief, in seconden).
+    $inactief = (int)(config()['sessie_inactief'] ?? SESSIE_INACTIEF);
     if (isset($_SESSION['gebruiker_id'])) {
-        $verlopen = ($nu - ($_SESSION['laatst_actief'] ?? 0)) > SESSIE_INACTIEF
+        $verlopen = ($nu - ($_SESSION['laatst_actief'] ?? 0)) > $inactief
             || ($nu - ($_SESSION['begonnen'] ?? 0)) > SESSIE_MAXIMAAL;
         if ($verlopen) {
             beeindigSessie();
             session_start();
         }
     }
-    $_SESSION['laatst_actief'] = $nu;
+    // W-025: alleen nagaan of de sessie nog geldig is telt niet als activiteit.
+    if (($_GET['actie'] ?? '') !== 'sessie_status') {
+        $_SESSION['laatst_actief'] = $nu;
+    }
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(32));
     }

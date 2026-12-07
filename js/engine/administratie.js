@@ -48,6 +48,18 @@ export function stelLenerVoor(iban, leners) {
   return leners.find((l) => (l.tegenrekeningen || []).some((t) => normaliseerIban(t) === n)) || null;
 }
 
+// W-030: hoort een IBAN al bij deze lener, bij een andere lener, of nog bij niemand?
+// soort: 'leeg' (geen IBAN), 'bekend' (staat al bij deze lener), 'andere'
+// (staat bij een andere lener; die staat in lener), 'nieuw' (nog nergens).
+export function ibanStatus(iban, lenerId, leners) {
+  const n = normaliseerIban(iban);
+  if (!n) return { soort: 'leeg' };
+  const eigenaar = stelLenerVoor(n, leners);
+  if (!eigenaar) return { soort: 'nieuw' };
+  if (eigenaar.id === lenerId) return { soort: 'bekend', lener: eigenaar };
+  return { soort: 'andere', lener: eigenaar };
+}
+
 function lenerNamen(data, ids) {
   return (ids || []).map((id) => data.leners.find((l) => l.id === id)?.naam || '?').join(', ');
 }

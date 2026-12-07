@@ -1,7 +1,7 @@
 // Invoer van ontvangsten (F-08 t/m F-13).
 
 import { esc, euro, datum, opties, nieuwId, meldingen, TEKST, leesGetal, gebruiktVoorTekst } from './hulp.js';
-import { controleerOntvangst, stelLenerVoor } from '../engine/administratie.js';
+import { controleerOntvangst, stelLenerVoor, ibanStatus } from '../engine/administratie.js';
 import { plusDagen } from '../engine/datum.js';
 import { naarCenten, formatEuro } from '../engine/geld.js';
 import { MARGE_VOORUIT_DAGEN } from '../engine/verwerking.js';
@@ -60,6 +60,7 @@ export function toon(app, root, [id], _route, query) {
         <label>Lener<select name="lener_id" required>${opties([...app.data.leners].sort((a, b) => a.naam.localeCompare(b.naam, 'nl')).map((l) => ({ waarde: l.id, tekst: l.naam })), o.lener_id, { leeg: 'Kies lener' })}</select></label>
         <label class="breed">Omschrijving<input name="omschrijving" value="${esc(o.omschrijving || '')}" autocomplete="off"></label>
       </div>
+      <div id="iban-vraag"></div>
       <div id="regels"></div>
       <div id="bevestig"></div>
       <div class="knoppen">
@@ -145,6 +146,22 @@ export function toon(app, root, [id], _route, query) {
     }
   });
 
+  // W-030: een onbekende IBAN alleen na een vraag aan de lener toevoegen.
+  const ibanVraagEl = root.querySelector('#iban-vraag');
+  const tekenIbanVraag = () => {
+    const st = ibanStatus(form.tegenrekening.value, form.lener_id.value, app.data.leners);
+    if (st.soort === 'nieuw' && form.lener_id.value) {
+      const naam = app.data.leners.find((l) => l.id === form.lener_id.value)?.naam || '';
+      if (!ibanVraagEl.querySelector('[name=iban_toevoegen]')) {
+        ibanVraagEl.innerHTML = `<fieldset class="melding info iban-vraag"><legend>IBAN toevoegen aan deze lener?</legend>
+          <p>De IBAN ${esc(form.tegenrekening.value.trim())} staat nog niet bij <span class="iban-lener">${esc(naam)}</span>.</p>
+          <label class="inline"><input type="radio" name="iban_toevoegen" value="ja"> Toevoegen</label>
+          <label class="inline"><input type="radio" name="iban_toevoegen" value="nee"> Niet toevoegen (bijvoorbeeld als iemand eenmalig namens de lener betaalt)</label></fieldset>`;
+      } else ibanVraagEl.querySelector('.iban-lener').textContent = naam;
+    } else if (st.soort === 'andere') {
+      ibanVraagEl.innerHTML = `<div class="melding waarschuwing iban-andere">Let op: deze IBAN staat bij een andere lener: <strong>${esc(st.lener.naam)}</strong>. Hij wordt niet aan deze lener toegevoegd.</div>`;
+    } else ibanVraagEl.innerHTML = '';
+  };
   form.tegenrekening.addEventListener('input', () => {
     const lener = stelLenerVoor(form.tegenrekening.value, app.data.leners);
     const hint = root.querySelector('#herkend');
@@ -152,7 +169,10 @@ export function toon(app, root, [id], _route, query) {
       hint.textContent = `Herkend: ${lener.naam}`;
       if (form.lener_id.value !== lener.id) { form.lener_id.value = lener.id; regels = []; tekenRegels(); }
     } else hint.textContent = '';
+    tekenIbanVraag();
   });
+  form.lener_id.addEventListener('change', tekenIbanVraag);
+  tekenIbanVraag();
 
   regelsEl.addEventListener('click', (e) => {
     if (!e.target.classList.contains('voorstel')) return;
@@ -193,6 +213,9 @@ export function toon(app, root, [id], _route, query) {
       ingevoerd_op: bewerk?.ingevoerd_op || new Date().toISOString(),
       ...(bewerk ? { gewijzigd_door: app.gebruiker.naam, gewijzigd_op: new Date().toISOString() } : {}),
     };
+    const ibanSt = ibanStatus(kandidaat.tegenrekening, kandidaat.lener_id, app.data.leners);
+    const ibanKeuze = form.querySelector('[name=iban_toevoegen]:checked')?.value || null;
+    if (ibanSt.soort === 'nieuw' && kandidaat.lener_id && !ibanKeuze) fouten.push('Kies of de IBAN aan de lener moet worden toegevoegd.');
     const c = fouten.length ? { fouten, waarschuwingen: [] } : controleerOntvangst(kandidaat, app.data, app.peildatum);
     if (c.fouten.length) { melding.innerHTML = meldingen(c.fouten); window.scrollTo(0, 0); return; }
     if (c.waarschuwingen.length && !bevestigd) {
@@ -202,15 +225,16 @@ export function toon(app, root, [id], _route, query) {
       return;
     }
     melding.innerHTML = '';
-    // Nieuwe tegenrekening onthouden bij de lener (F-11).
+    // W-030: nieuwe tegenrekening alleen na een vraag bij de lener vastleggen,
+    // in dezelfde opslag als de ontvangst.
     const iban = kandidaat.tegenrekening;
     const ok = await app.wijzig((d) => {
       if (bewerk) d.ontvangsten[d.ontvangsten.findIndex((x) => x.id === bewerk.id)] = kandidaat;
       else d.ontvangsten.push(kandidaat);
-      if (iban && !stelLenerVoor(iban, d.leners)) {
+      if (iban && ibanKeuze === 'ja' && !stelLenerVoor(iban, d.leners)) {
         d.leners.find((l) => l.id === kandidaat.lener_id)?.tegenrekeningen.push(iban);
       }
-    });
+    }, bewerk ? 'Ontvangst gewijzigd' : 'Ontvangst ingevoerd');
     if (!ok) return;
     sessionStorage.setItem('invoer.datum', kandidaat.datum);
     const uitkomst = kandidaat.regels.map((r) => app.verwerking.resultaten.get(r.lening_id)?.ontvangsten.find((x) => x.ontvangst_id === kandidaat.id && x.regel === kandidaat.regels.indexOf(r)));

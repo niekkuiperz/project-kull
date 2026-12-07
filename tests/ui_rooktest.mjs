@@ -222,7 +222,7 @@ check('versienummer opent Versiegeschiedenis', /Versiegeschiedenis/.test(t) && /
 check('per versie functioneel en beveiliging', /Functioneel/.test(t) && /Beveiliging/.test(t));
 check('versiegeschiedenis zonder namen uit de testgegevens', !/Proef|L-0\d\d/.test(t));
 t = await ga('#/instellingen');
-check('Instellingen: Versiebeheer in plaats van Versiegeschiedenis', /Versiebeheer/.test(t) && !/Versiegeschiedenis/.test(t));
+check('W-031: Instellingen toont Datamutaties en niet meer Versiebeheer', /Datamutaties/.test(t) && !/Versiebeheer/.test(t));
 
 // W-019: keuze bij te veel betaald en herleidbaarheid.
 await ga('#/invoer');
@@ -277,6 +277,46 @@ check('testomgeving: balk en andere kopkleur', await js('!!document.getElementBy
 await foto('10-testomgeving');
 await js(`import('./js/ui/omgeving.js').then((m) => m.markeerOmgeving('productie'))`);
 check('productie: geen testbalk', await js('!document.getElementById("testbalk")'));
+
+// ---- 2.0.0 ----------------------------------------------------------------
+// W-030: een onbekende IBAN alleen na een vraag aan de lener toevoegen.
+await ga('#/invoer');
+let invoerNr = 0;
+const vulIn = async (iban, lener) => js(`(() => {
+  const f = document.getElementById('ontvangst-form');
+  f.datum.value = '2026-05-2${invoerNr++}'; f.bedrag.value = '8${invoerNr}';
+  f.tegenrekening.value = ${JSON.stringify(iban)}; f.tegenrekening.dispatchEvent(new Event('input', { bubbles: true }));
+  if (${JSON.stringify(lener)}) { f.lener_id.value = ${JSON.stringify(lener)}; f.lener_id.dispatchEvent(new Event('change', { bubbles: true })); }
+  const k = document.querySelector('#regels input.kies');
+  if (k && !k.checked) k.click();
+})()`);
+await vulIn('NL00 TEST 0000 0009 99', 'pg');
+await wacht(300);
+check('W-030: onbekende IBAN geeft de vraag om hem toe te voegen', await js('!!document.querySelector("[name=iban_toevoegen]") && /Proef G/.test(document.getElementById("iban-vraag").innerText)'));
+await js(`document.querySelector('#ontvangst-form button[type=submit]').click()`);
+await wacht(400);
+check('W-030: zonder keuze niet opslaan', /Kies of de IBAN/.test(await js('document.getElementById("meldingen").innerText')));
+await js(`document.querySelector('[name=iban_toevoegen][value=nee]').click(); document.querySelector('#ontvangst-form button[type=submit]').click()`);
+await wacht(600);
+const lenerG = async () => js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data.leners.find((l) => l.id === 'pg').tegenrekeningen`);
+check('W-030: niet toevoegen laat de lener ongewijzigd', (await lenerG()).length === 0);
+await ga('#/invoer');
+await vulIn('NL00 TEST 0000 0009 98', 'pg');
+await wacht(300);
+await js(`document.querySelector('[name=iban_toevoegen][value=ja]').click(); document.querySelector('#ontvangst-form button[type=submit]').click()`);
+await wacht(600);
+check('W-030: toevoegen legt de IBAN bij de lener vast, in dezelfde opslag', JSON.stringify(await lenerG()) === JSON.stringify(['NL00 TEST 0000 0009 98']));
+await ga('#/invoer');
+await vulIn('NL00 TEST 0000 0009 98', null);
+await js(`(() => { const s = document.querySelector('[name=lener_id]'); s.value = s.options[1].value === 'pg' ? s.options[2].value : s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await wacht(300);
+check('W-030: IBAN van een andere lener geeft een waarschuwing met die lener', /andere lener: Proef G/.test(await js('document.getElementById("iban-vraag").innerText')));
+
+// W-031: de datamutatie krijgt de melding van het scherm als omschrijving.
+t = await ga('#/instellingen');
+await wacht(500);
+t = await js('document.getElementById("inhoud").innerText');
+check('W-031: datamutaties tonen wat er veranderde', /Ontvangst ingevoerd/.test(t), t.slice(0, 400));
 
 check('geen JavaScript-fouten', fouten.length === 0);
 if (fouten.length) console.log(fouten.join('\n'));

@@ -220,6 +220,49 @@ function bewaakVelden(main) {
   }).observe(main, { childList: true, subtree: true });
 }
 
+// W-025: bij een verlopen sessie direct alle gegevens van het scherm en uit het
+// geheugen, en het inlogscherm tonen. De server bepaalt of de sessie verlopen
+// is. Typen en klikken tellen als activiteit; de app meldt dat hooguit eens per
+// twee minuten. Tussendoor gaat de app elke minuut na of de sessie nog geldig
+// is (dat telt niet als activiteit), en meteen als het tabblad weer actief wordt.
+const ACTIVITEIT_MELDEN_MS = 120_000;
+const CONTROLE_MS = 60_000;
+function bewaakSessie() {
+  if (app.opslag.modus !== 'server') return;
+  let laatsteActiviteit = Date.now();
+  let laatstGemeld = Date.now();
+  let bezig = false;
+  const afschermen = () => {
+    app.data = null;
+    app.verwerking = null;
+    document.querySelector('nav').hidden = true;
+    document.getElementById('inhoud').innerHTML = '<div class="melding info">Je sessie is verlopen. Log opnieuw in.</div>';
+    document.getElementById('gebruiker').innerHTML = '';
+    location.reload();
+  };
+  const controleer = async () => {
+    if (bezig || !app.data) return;
+    bezig = true;
+    try {
+      if (laatsteActiviteit > laatstGemeld && Date.now() - laatstGemeld >= ACTIVITEIT_MELDEN_MS) {
+        laatstGemeld = Date.now();
+        await app.opslag.meldActiviteit();
+      }
+      if (!(await app.opslag.sessieGeldig())) afschermen();
+    } finally {
+      bezig = false;
+    }
+  };
+  for (const soort of ['keydown', 'pointerdown', 'input']) {
+    document.addEventListener(soort, () => {
+      laatsteActiviteit = Date.now();
+      if (Date.now() - laatstGemeld >= ACTIVITEIT_MELDEN_MS) controleer();
+    }, { capture: true, passive: true });
+  }
+  setInterval(controleer, CONTROLE_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') controleer(); });
+}
+
 async function start() {
   const main = document.getElementById('inhoud');
   bewaakVelden(main);
@@ -238,6 +281,7 @@ async function start() {
     toonKop();
     document.querySelector('nav').hidden = false;
     window.addEventListener('hashchange', () => app.toon());
+    bewaakSessie();
     app.toon();
   } catch (e) {
     console.error(e);

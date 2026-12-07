@@ -32,7 +32,7 @@ $posts = [
     'gebruiker_toevoegen', 'gebruiker_wijzigen', 'gebruiker_herstel',
     'wens_indienen', 'wens_status', 'gebruiker_verwijderen', 'terugzetten',
 ];
-$gets = ['sessie', 'laad', 'historie', 'versie', 'gebruikers', 'gebeurtenissen', 'wensen'];
+$gets = ['sessie', 'sessie_status', 'laad', 'historie', 'versie', 'gebruikers', 'gebeurtenissen', 'wensen'];
 
 if (in_array($actie, $posts, true)) {
     if ($methode !== 'POST') {
@@ -67,6 +67,12 @@ switch ($actie) {
             'app_naam' => $naam,
             'omgeving' => omgeving(),
         ]);
+
+    // W-025: is de sessie nog geldig? Telt niet als activiteit (zie startSessie),
+    // zodat het regelmatig nagaan de sessie niet verlengt.
+    case 'sessie_status':
+        $g = huidigeGebruiker();
+        antwoord(['ingelogd' => (bool)$g && ($_SESSION['stap'] ?? '') === 'klaar']);
 
     case 'installeren':
         // Eerste beheerder aanmaken. Alleen mogelijk zolang er nog geen
