@@ -296,7 +296,9 @@ function voorstelVak(app, v, b) {
     case 'lening': return ['blauw', `Voorstel: ontvangst op ${lening(v.regels[0].lening_id)} van ${lener(v.lener_id)}`, `Reden: ${v.reden}.`];
     case 'verdeling': return ['blauw', `Voorstel: verdelen over ${v.regels.map((r) => lening(r.lening_id)).join(' en ')}`, `Reden: ${v.reden}. Controleer de bedragen per lening.`];
     case 'geen_lening': return ['grijs', 'Voorstel: geen lening', 'Je hebt eerder gekozen om deze IBAN te onthouden als geen lening. Klopt dat nog, kies dan Geen lening.'];
-    case 'keuze': return ['grijs', 'Geen voorstel: kies zelf', `${v.reden[0].toUpperCase()}${v.reden.slice(1)}. Vink de leningen aan en vul per lening het bedrag in.`];
+    case 'keuze': return ['grijs', 'Geen voorstel: kies zelf', v.niet_lopend
+      ? `${v.reden[0].toUpperCase()}${v.reden.slice(1)}. Hoort de betaling toch bij die lening, zet dan "Toon ook afgeloste leningen" aan. Anders kies je een lopende lening of Geen lening.`
+      : `${v.reden[0].toUpperCase()}${v.reden.slice(1)}. Vink de leningen aan en vul per lening het bedrag in.`];
     default: return ['grijs', 'Geen voorstel: onbekende IBAN', b.iban ? 'Deze IBAN staat bij geen enkele lener. Hoort de betaling bij een lening, kies dan de lener. Anders kies je Geen lening.' : 'Deze betaling heeft geen IBAN. Hoort hij bij een lening, kies dan de lener. Anders kies je Geen lening.'];
   }
 }
@@ -363,7 +365,9 @@ function tekenBeslispaneel(app, el, item, beslis) {
   const tekenLeningen = () => {
     const lenerId = lenerSel.value;
     const metAfgelost = el.querySelector('[name=afgelost]').checked;
-    const lijst = app.data.leningen.filter((l) => l.lener_ids.includes(lenerId) && (metAfgelost || (l.status || 'lopend') === 'lopend' || regels.some((r) => r.lening_id === l.id)))
+    // T-05: afgeloste leningen alleen met het vinkje, ook als het voorstel er een noemt.
+    if (!metAfgelost) regels = regels.filter((r) => (app.data.leningen.find((l) => l.id === r.lening_id)?.status || 'lopend') === 'lopend');
+    const lijst = app.data.leningen.filter((l) => l.lener_ids.includes(lenerId) && (metAfgelost || (l.status || 'lopend') === 'lopend'))
       .sort((x, y) => x.nummer.localeCompare(y.nummer, 'nl', { numeric: true }));
     const doel = el.querySelector('.leningen-paneel');
     if (!lenerId) { doel.innerHTML = ''; return; }

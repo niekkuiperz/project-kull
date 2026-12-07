@@ -162,8 +162,16 @@ export function stelVoor(b, data, verwerking, sleutel = null) {
       return { soort: 'al_ingevoerd', lener_id: lener.id, ontvangst_id: kandidaat.id, reden: `ontvangst van ${kandidaat.datum.split('-').reverse().join('-')} met hetzelfde bedrag is al ingevoerd` };
     }
   }
-  // (a) leningnummer of kenmerk in de omschrijving.
-  const genoemd = data.leningen.filter((l) => nummerInTekst(l.nummer, b.omschrijving) && (!lener || l.lener_ids.includes(lener.id)));
+  // (a) leningnummer of kenmerk in de omschrijving. Alleen lopende leningen
+  // worden voorgesteld (V-11, T-05); noemt de omschrijving alleen een lening
+  // die niet meer loopt, dan geen voorstel maar een keuze, met die reden.
+  const genoemdAlle = data.leningen.filter((l) => nummerInTekst(l.nummer, b.omschrijving) && (!lener || l.lener_ids.includes(lener.id)));
+  const genoemd = genoemdAlle.filter(isLopend);
+  if (!genoemd.length && genoemdAlle.length) {
+    const l = genoemdAlle[0];
+    const hoe = l.status === 'afgelost' ? 'al afgelost' : `niet meer lopend (${l.status})`;
+    return { soort: 'keuze', lener_id: lener?.id || l.lener_ids[0], niet_lopend: l.id, reden: `leningnummer ${l.nummer} staat in de omschrijving, maar die lening is ${hoe}` };
+  }
   if (genoemd.length === 1) {
     const l = genoemd[0];
     return { soort: 'lening', lener_id: lener?.id || l.lener_ids[0], regels: [{ lening_id: l.id, bedrag: bedrag / 100 }], reden: `leningnummer ${l.nummer} in de omschrijving` };

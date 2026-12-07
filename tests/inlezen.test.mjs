@@ -274,6 +274,20 @@ test('W-004/V-11: afgeloste leningen tellen niet mee in het voorstel', () => {
   assert.ok(!(r.regels || []).some((x) => x.lening_id === 'l4'));
 });
 
+test('W-004/T-05: leningnummer van een afgeloste lening in de omschrijving geeft geen voorstel maar een keuze', () => {
+  const d = basisData();
+  const r = stelVoor({ richting: 'bij', bankcode: 'PMNT/RCDT/ESCT', bedrag: 100000, valutadatum: '2026-03-31', iban: IBAN_B, omschrijving: 'aflossing L-904' }, d, verw(d));
+  assert.equal(r.soort, 'keuze');
+  assert.equal(r.lener_id, 'pb');
+  assert.equal(r.niet_lopend, 'l4');
+  assert.ok(!r.regels);
+  assert.match(r.reden, /L-904 staat in de omschrijving, maar die lening is al afgelost/);
+  // Een lopende lening met het nummer in de omschrijving wordt wel voorgesteld.
+  const s = stelVoor({ richting: 'bij', bankcode: 'PMNT/RCDT/ESCT', bedrag: 100000, valutadatum: '2026-03-31', iban: IBAN_B, omschrijving: 'aflossing L-903' }, d, verw(d));
+  assert.equal(s.soort, 'lening');
+  assert.equal(s.regels[0].lening_id, 'l3');
+});
+
 test('W-004: een dagafschrift zonder bijschrijvingen wordt als verwerkt vastgelegd', async () => {
   const a = maakDagafschrift({ iban: PRIVE, datum: '2026-04-01', code: 'P-0401', begin: 100, boekingen: [{ bij: false, bedrag: 50, bankcode: 'PMNT/CCRD/POSD' }] });
   const { dagafschriften: [dag] } = await lees([a]);

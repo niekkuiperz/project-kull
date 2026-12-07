@@ -359,6 +359,17 @@ const aantalOntv = opgeslagen.ontvangsten.length;
 await klik('koppelen');
 const naKoppelen = await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data`);
 check('W-004/V-03: koppelen maakt geen tweede ontvangst', naKoppelen.ontvangsten.length === aantalOntv && !!naKoppelen.afschriftboekingen.find((x) => x.id === PRIVE + '|UI-K4')?.ontvangst_id);
+// T-05: een lener met alleen een afgeloste lening: die staat er pas met het vinkje bij, en verdwijnt weer zonder.
+await js(`(() => { const s = document.querySelector('#detail [name=lener]'); s.value = 'p6'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await wacht(200);
+const rijen = async () => js('document.querySelectorAll("#detail tr[data-lening]").length');
+const zonder = await rijen();
+await js(`(() => { const c = document.querySelector('#detail [name=afgelost]'); c.click(); })()`);
+await wacht(200);
+const met = await rijen();
+await js(`(() => { const c = document.querySelector('#detail [name=afgelost]'); c.click(); })()`);
+await wacht(200);
+check('W-004/T-05: afgeloste lening alleen zichtbaar met het vinkje', zonder === 0 && met === 1 && (await rijen()) === 0 && /geen lopende lening/.test(await js('document.querySelector("#detail .leningen-paneel").innerText')), `${zonder} ${met}`);
 await js(`document.querySelector('#detail [name=onthoud]').click()`);
 await klik('geen_lening');
 await klik('later');
