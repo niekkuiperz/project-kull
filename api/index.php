@@ -31,8 +31,9 @@ $posts = [
     'installeren', 'inloggen', 'totp_start', 'totp_bevestigen', 'totp', 'wachtwoord', 'uitloggen', 'opslaan',
     'gebruiker_toevoegen', 'gebruiker_wijzigen', 'gebruiker_herstel',
     'wens_indienen', 'wens_status', 'gebruiker_verwijderen', 'terugzetten',
+    'afschriften_opslaan', 'afschriften_verwijderen', 'afschriften_leegmaken',
 ];
-$gets = ['sessie', 'sessie_status', 'laad', 'historie', 'versie', 'gebruikers', 'gebeurtenissen', 'wensen'];
+$gets = ['sessie', 'sessie_status', 'laad', 'historie', 'versie', 'gebruikers', 'gebeurtenissen', 'wensen', 'afschriften'];
 
 if (in_array($actie, $posts, true)) {
     if ($methode !== 'POST') {
@@ -304,6 +305,100 @@ switch ($actie) {
         }
         logGebeurtenis((int)$g['id'], 'teruggezet', "Gegevens teruggezet naar datamutatie $doel");
         antwoord(['versie' => $id, 'data' => leesStand()['data']]);
+
+    // -----------------------------------------------------------------------
+    // W-004/V-20: tijdelijke tabel met ingelezen dagafschriften. Alleen
+    // beheerder en bewerken (V-07). De browser leest de zip en stuurt de
+    // dagafschriften als gegevens; de server leest zelf geen bankbestanden.
+    // -----------------------------------------------------------------------
+    case 'afschriften':
+        vereisRol(['beheerder', 'eigenaar']);
+        $rijen = alleRijen('SELECT inhoud, geladen_op, geladen_door FROM kull_afschriften ORDER BY datum, id');
+        antwoord(['dagafschriften' => array_map(function ($r) {
+            $d = json_decode($r['inhoud'], true);
+            $d['geladen_op'] = gmdate('c', (int)$r['geladen_op']);
+            $d['geladen_door'] = $r['geladen_door'];
+            return $d;
+        }, $rijen)]);
+
+    case 'afschriften_opslaan':
+        $g = vereisRol(['beheerder', 'eigenaar']);
+        $lijst = $in['dagafschriften'] ?? null;
+        if (!is_array($lijst) || !array_is_list($lijst) || count($lijst) > 1000) {
+            throw new ApiFout('Ongeldige gegevens.');
+        }
+        zorgVoorStand();
+        $stand = leesStand()['data'] ?? [];
+        $eigen = [];
+        foreach (($stand['geldgevers'] ?? []) as $gg) {
+            foreach (($gg['rekeningen'] ?? []) as $r) {
+                $eigen[strtoupper(preg_replace('/\s+/', '', (string)$r))] = true;
+            }
+        }
+        $verwerkt = [];
+        foreach (($stand['afschriften'] ?? []) as $a) {
+            if (($a['verwerkt'] ?? true) !== false) {
+                $verwerkt[(string)($a['id'] ?? '')] = true;
+            }
+        }
+        $opgeslagen = 0;
+        $overgeslagen = 0;
+        startSchrijven();
+        try {
+            foreach ($lijst as $dag) {
+                $dag = controleerDagafschrift($dag);
+                if (!isset($eigen[$dag['iban']])) {
+                    throw new ApiFout('Een afschrift hoort niet bij een eigen rekening onder Instellingen.');
+                }
+                if (isset($verwerkt[$dag['code']]) || eenRij('SELECT id FROM kull_afschriften WHERE code = ?', [$dag['code']])) {
+                    $overgeslagen++;
+                    continue;
+                }
+                voerUit(
+                    'INSERT INTO kull_afschriften (code, rekening, datum, inhoud, geladen_op, geladen_door) VALUES (?, ?, ?, ?, ?, ?)',
+                    [$dag['code'], $dag['iban'], $dag['datum'], canoniek($dag), time(), $g['naam']]
+                );
+                $opgeslagen++;
+            }
+            stopSchrijven(true);
+        } catch (Throwable $e) {
+            stopSchrijven(false);
+            throw $e;
+        }
+        if ($opgeslagen) {
+            logGebeurtenis((int)$g['id'], 'afschriften', "$opgeslagen dagafschriften ingelezen in de tijdelijke tabel");
+        }
+        antwoord(['opgeslagen' => $opgeslagen, 'overgeslagen' => $overgeslagen]);
+
+    case 'afschriften_verwijderen':
+        // Alleen dagafschriften die in de administratie als verwerkt staan.
+        vereisRol(['beheerder', 'eigenaar']);
+        $codes = $in['codes'] ?? null;
+        if (!is_array($codes) || !array_is_list($codes) || count($codes) > 1000) {
+            throw new ApiFout('Ongeldige gegevens.');
+        }
+        zorgVoorStand();
+        $verwerkt = [];
+        foreach ((leesStand()['data']['afschriften'] ?? []) as $a) {
+            if (($a['verwerkt'] ?? true) !== false) {
+                $verwerkt[(string)($a['id'] ?? '')] = true;
+            }
+        }
+        $weg = 0;
+        foreach ($codes as $c) {
+            if (is_string($c) && isset($verwerkt[$c])) {
+                voerUit('DELETE FROM kull_afschriften WHERE code = ?', [$c]);
+                $weg++;
+            }
+        }
+        antwoord(['verwijderd' => $weg]);
+
+    case 'afschriften_leegmaken':
+        $g = vereisRol(['beheerder']);
+        $n = (int)eenRij('SELECT COUNT(*) AS n FROM kull_afschriften')['n'];
+        voerUit('DELETE FROM kull_afschriften');
+        logGebeurtenis((int)$g['id'], 'afschriften', "Tijdelijke tabel leeggemaakt ($n dagafschriften)");
+        antwoord(['verwijderd' => $n]);
 
     // -----------------------------------------------------------------------
     // Gebruikersbeheer (alleen beheerder)

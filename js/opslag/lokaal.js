@@ -7,6 +7,7 @@ import { legeAdministratie } from '../engine/administratie.js';
 const SLEUTEL = 'leningadministratie.v1';
 const MAX_HISTORIE = 15;
 const WENSEN = 'leningadministratie.wensen';
+const AFSCHRIFTEN = 'leningadministratie.afschriften'; // W-004/V-20, in de proefmodus in deze browser
 
 export class ConflictFout extends Error {}
 
@@ -68,6 +69,43 @@ export class LokaleOpslag {
   async wisAlles() {
     localStorage.removeItem(SLEUTEL);
     localStorage.removeItem(WENSEN);
+    localStorage.removeItem(AFSCHRIFTEN);
+  }
+
+  // ---- W-004/V-20: tijdelijke tabel, in de proefmodus in deze browser --------
+  leesAfschriften() {
+    try { return JSON.parse(localStorage.getItem(AFSCHRIFTEN) || '[]'); } catch { return []; }
+  }
+
+  async afschriften() {
+    return this.leesAfschriften().sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+  }
+
+  async slaAfschriftenOp(dagafschriften) {
+    const lijst = this.leesAfschriften();
+    const verwerkt = new Set((this.lees()?.data?.afschriften || []).filter((a) => a.verwerkt !== false).map((a) => a.id));
+    let opgeslagen = 0;
+    let overgeslagen = 0;
+    for (const d of dagafschriften) {
+      if (verwerkt.has(d.code) || lijst.some((x) => x.code === d.code)) { overgeslagen += 1; continue; }
+      lijst.push({ ...d, geladen_op: new Date().toISOString(), geladen_door: 'Lokaal' });
+      opgeslagen += 1;
+    }
+    localStorage.setItem(AFSCHRIFTEN, JSON.stringify(lijst));
+    return { opgeslagen, overgeslagen };
+  }
+
+  async verwijderAfschriften(codes) {
+    const verwerkt = new Set((this.lees()?.data?.afschriften || []).filter((a) => a.verwerkt !== false).map((a) => a.id));
+    const weg = new Set(codes.filter((c) => verwerkt.has(c)));
+    localStorage.setItem(AFSCHRIFTEN, JSON.stringify(this.leesAfschriften().filter((x) => !weg.has(x.code))));
+    return { verwijderd: weg.size };
+  }
+
+  async leegAfschriften() {
+    const n = this.leesAfschriften().length;
+    localStorage.removeItem(AFSCHRIFTEN);
+    return { verwijderd: n };
   }
 
   // ---- Wensen (W-006), in de proefmodus alleen in deze browser --------------

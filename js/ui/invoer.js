@@ -5,6 +5,8 @@ import { controleerOntvangst, stelLenerVoor, ibanStatus } from '../engine/admini
 import { plusDagen } from '../engine/datum.js';
 import { naarCenten, formatEuro } from '../engine/geld.js';
 import { MARGE_VOORUIT_DAGEN } from '../engine/verwerking.js';
+import { markeerOntvangstVerwijderd } from '../engine/inlezen.js';
+import { ingelezenTotHtml } from './inlezen.js';
 
 const euroInvoer = (c) => (c === null || c === undefined ? '' : (c / 100).toFixed(2).replace('.', ','));
 
@@ -29,7 +31,7 @@ export function toon(app, root, [id], _route, query) {
   const bewerk = id ? app.data.ontvangsten.find((o) => o.id === id) : null;
   if (id && !bewerk) { root.innerHTML = '<div class="melding fout">Deze ontvangst bestaat niet (meer).</div><p><a href="#/invoer">Naar invoer</a></p>'; return; }
   if (!app.kanBewerken()) {
-    root.innerHTML = `<h1>Ontvangsten</h1>${lijstHtml(app, query)}`;
+    root.innerHTML = `<h1>Ontvangsten</h1>${ingelezenTotHtml(app.data)}${lijstHtml(app, query)}`;
     bindLijst(app, root);
     return;
   }
@@ -44,17 +46,21 @@ export function toon(app, root, [id], _route, query) {
     regels: voorLening ? [{ lening_id: voorLening.id, bedrag: '' }] : [],
   };
 
+  // W-004/V-05: datum, bedrag en IBAN van een ontvangst uit een afschrift komen van de bank.
+  const vergrendeld = bewerk?.bron === 'afschrift';
   root.innerHTML = `
     ${bewerk ? '<p><a href="#/invoer">&larr; Naar invoer</a></p>' : ''}
+    ${vergrendeld ? '<div class="melding info vergrendeld">Deze ontvangst komt uit een bankafschrift. Datum, bedrag en IBAN komen van de bank en zijn niet te wijzigen; lener, lening en verdeling wel.</div>' : ''}
     <h1>${bewerk ? 'Ontvangst wijzigen' : 'Ontvangst invoeren'}</h1>
     ${bewerk ? herkomstHtml(bewerk) : ''}
-    ${bewerk ? '' : '<p class="sub">Neem de bijschrijvingen over uit internetbankieren. Alleen leningbetalingen; andere bijschrijvingen blijven buiten de administratie.</p>'}
+    ${bewerk ? '' : `<p class="sub">Neem de bijschrijvingen over uit internetbankieren, of lees het afschrift van de bank in. Alleen leningbetalingen; andere bijschrijvingen blijven buiten de administratie.</p>
+      <div class="knoppen"><a class="knop secundair" href="#/invoer/inlezen" id="naar-inlezen">Afschrift inlezen</a></div>${ingelezenTotHtml(app.data)}`}
     <div id="meldingen"></div>
     <form id="ontvangst-form" class="formulier">
       <div class="rij3">
-        <label>Datum bijschrijving<input name="datum" type="date" value="${esc(o.datum)}" max="${esc(app.peildatum)}" required></label>
-        <label>Bedrag (€)<input name="bedrag" inputmode="decimal" value="${esc(euroInvoer(naarCenten(o.bedrag)))}" required autocomplete="off"></label>
-        <label>Tegenrekening (IBAN, optioneel)<input name="tegenrekening" value="${esc(o.tegenrekening || '')}" autocomplete="off"><span class="hint" id="herkend"></span></label>
+        <label>Datum bijschrijving<input name="datum" type="date" value="${esc(o.datum)}" max="${esc(app.peildatum)}" required ${vergrendeld ? 'readonly' : ''}></label>
+        <label>Bedrag (€)<input name="bedrag" inputmode="decimal" value="${esc(euroInvoer(naarCenten(o.bedrag)))}" required autocomplete="off" ${vergrendeld ? 'readonly' : ''}></label>
+        <label>Tegenrekening (IBAN, optioneel)<input name="tegenrekening" value="${esc(o.tegenrekening || '')}" autocomplete="off" ${vergrendeld ? 'readonly' : ''}><span class="hint" id="herkend"></span></label>
       </div>
       <div class="rij3">
         <label>Lener<select name="lener_id" required>${opties([...app.data.leners].sort((a, b) => a.naam.localeCompare(b.naam, 'nl')).map((l) => ({ waarde: l.id, tekst: l.naam })), o.lener_id, { leeg: 'Kies lener' })}</select></label>
@@ -203,10 +209,10 @@ export function toon(app, root, [id], _route, query) {
     const kandidaat = {
       ...(bewerk || {}),
       id: bewerk?.id || nieuwId('ontv'),
-      datum: form.datum.value,
-      bedrag,
+      datum: vergrendeld ? bewerk.datum : form.datum.value,
+      bedrag: vergrendeld ? bewerk.bedrag : bedrag,
       lener_id: form.lener_id.value,
-      tegenrekening: form.tegenrekening.value.trim(),
+      tegenrekening: vergrendeld ? bewerk.tegenrekening : form.tegenrekening.value.trim(),
       omschrijving: form.omschrijving.value.trim(),
       regels: nieuweRegels,
       ingevoerd_door: bewerk?.ingevoerd_door || app.gebruiker.naam,
@@ -246,8 +252,13 @@ export function toon(app, root, [id], _route, query) {
   });
 
   root.querySelector('#verwijder')?.addEventListener('click', async () => {
-    if (!confirm(`Ontvangst van ${formatEuro(naarCenten(bewerk.bedrag))} op ${bewerk.datum.split('-').reverse().join('-')} verwijderen?`)) return;
-    const ok = await app.wijzig((d) => { d.ontvangsten = d.ontvangsten.filter((x) => x.id !== bewerk.id); }, 'Ontvangst verwijderd');
+    // W-004/V-04: een ontvangst uit een afschrift blijft daarna afgehandeld.
+    const uitAfschrift = bewerk.afschrift_kenmerk ? ' Deze boeking wordt daarna niet opnieuw aangeboden bij het inlezen. Opnieuw invoeren kan alleen met de hand.' : '';
+    if (!confirm(`Ontvangst van ${formatEuro(naarCenten(bewerk.bedrag))} op ${bewerk.datum.split('-').reverse().join('-')} verwijderen?${uitAfschrift}`)) return;
+    const ok = await app.wijzig((d) => {
+      d.ontvangsten = d.ontvangsten.filter((x) => x.id !== bewerk.id);
+      markeerOntvangstVerwijderd(d, bewerk, app.gebruiker.naam, new Date().toISOString());
+    }, 'Ontvangst verwijderd');
     if (ok) app.ga('#/invoer');
   });
 
@@ -260,6 +271,8 @@ function herkomstHtml(o) {
   const delen = [];
   if (o.ingevoerd_door || o.ingevoerd_op) delen.push(`Ingevoerd door ${esc(o.ingevoerd_door || 'onbekend')}${o.ingevoerd_op ? ` op ${esc(moment(o.ingevoerd_op))}` : ''}`);
   if (o.gewijzigd_door || o.gewijzigd_op) delen.push(`laatst gewijzigd door ${esc(o.gewijzigd_door || 'onbekend')}${o.gewijzigd_op ? ` op ${esc(moment(o.gewijzigd_op))}` : ''}`);
+  if (o.bron === 'afschrift') delen.push(`bron: afschrift (kenmerk ${esc(String(o.afschrift_kenmerk || '').split('|').slice(1).join(' ') || 'onbekend')})`);
+  else if (o.afschrift_kenmerk) delen.push('gekoppeld aan een bijschrijving uit een afschrift');
   return delen.length ? `<p class="sub">${delen.join('; ')}.</p>` : '';
 }
 

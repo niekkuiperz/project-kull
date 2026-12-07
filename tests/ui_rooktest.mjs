@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { VERSIE } from '../js/versie.js';
+import { maakDagafschrift, maakZip } from './camt_maker.mjs';
 
 const basis = process.argv[2] || 'http://127.0.0.1:8795/';
 const schermMap = process.argv[3] || null;
@@ -312,11 +313,68 @@ await js(`(() => { const s = document.querySelector('[name=lener_id]'); s.value 
 await wacht(300);
 check('W-030: IBAN van een andere lener geeft een waarschuwing met die lener', /andere lener: Proef G/.test(await js('document.getElementById("iban-vraag").innerText')));
 
+// W-004: afschrift inlezen (fictieve camt.053-afschriften).
+const PRIVE = 'NL00TEST0000009001';
+await js(`(() => { const x = JSON.parse(localStorage.getItem('leningadministratie.v1')); x.data.geldgevers[0].rekeningen = ['${PRIVE}']; localStorage.setItem('leningadministratie.v1', JSON.stringify(x)); })()`);
+await stuur('Page.reload');
+await wacht(1500);
+t = await ga('#/invoer');
+check('W-004: onder Invoer de knop Afschrift inlezen en ingelezen tot per rekening', await js('!!document.getElementById("naar-inlezen")') && /ingelezen tot nog niets ingelezen/.test(t));
+const d1 = maakDagafschrift({ iban: PRIVE, datum: '2026-11-02', code: 'UI-P-1102', begin: 0, boekingen: [
+  { kenmerk: 'UI-K1', bij: true, bedrag: 50000, boekdatum: '2026-11-02', valutadatum: '2026-11-01', naam: 'Fam. Bakker', iban: 'NL00TEST0000000003', omschrijving: 'rente november L-003' },
+  { kenmerk: 'UI-K2', bij: true, bedrag: 150000, naam: 'Pensioenfonds (fictief)', iban: 'NL00TEST0000000888', omschrijving: 'pensioen' },
+  { kenmerk: 'UI-K3', bij: true, bedrag: 1234, naam: 'Fam. Bakker', iban: 'NL00TEST0000000003', omschrijving: 'iets anders' },
+  { bij: false, bedrag: 2500, bankcode: 'PMNT/CCRD/POSD', naam: 'Winkel' },
+] });
+const d2 = maakDagafschrift({ iban: PRIVE, datum: '2026-11-03', code: 'UI-P-1103', begin: d1.eind, boekingen: [{ bij: false, bedrag: 300, bankcode: 'ACMT/MDOP/CHRG', naam: 'Bank' }] });
+const zipB64 = Buffer.from(maakZip([{ naam: 'a.xml', tekst: d1.xml }, { naam: 'b.xml', tekst: d2.xml }])).toString('base64');
+t = await ga('#/invoer/inlezen');
+check('W-004: inleesscherm met zip kiezen en tijdelijke tabel', /Zip kiezen/.test(t) && /In de tijdelijke tabel/.test(t));
+await js(`(async () => {
+  const bytes = Uint8Array.from(atob('${zipB64}'), (c) => c.charCodeAt(0));
+  const dt = new DataTransfer(); dt.items.add(new File([bytes], 'afschriften.zip', { type: 'application/zip' }));
+  const i = document.getElementById('zip'); i.files = dt.files; i.dispatchEvent(new Event('change'));
+  await new Promise((r) => setTimeout(r, 1500));
+})()`);
+t = await js('document.getElementById("inhoud").innerText');
+check('W-004: upload toont per rekening de dagafschriften en nieuwe bijschrijvingen', /2 dagafschriften gelezen; 2 opgeslagen/.test(t) && await js('document.querySelector("#upload-overzicht tbody tr td:nth-child(4)")?.innerText === "3"'), t.slice(0, 600));
+check('W-004: drie open bijschrijvingen, afschrijvingen niet aangeboden', /3 open bijschrijvingen/.test(t) && !/Winkel/.test(await js('document.getElementById("lijst").innerText')));
+check('W-004: voorstel met reden zichtbaar', /leningnummer L-003 in de omschrijving/.test(t));
+check('W-004: dagafschrift zonder bijschrijvingen is direct verwerkt en uit de tijdelijke tabel', await js(`JSON.parse(localStorage.getItem('leningadministratie.afschriften')).map((x) => x.code).join() === 'UI-P-1102'`));
+await foto('11-inlezen');
+const klik = async (actie) => { await js(`document.querySelector('.beslis-rij:not([hidden]) [data-actie=${actie}]').click()`); await wacht(700); };
+await klik('bevestigen');
+const opgeslagen = await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data`);
+const ontv = opgeslagen.ontvangsten.find((o) => o.afschrift_kenmerk === PRIVE + '|UI-K1');
+check('W-004: bevestigen maakt één ontvangst met de valutadatum en bron afschrift', ontv && ontv.datum === '2026-11-01' && ontv.bron === 'afschrift' && ontv.regels[0].lening_id === 'n3' && ontv.bedrag === 500, JSON.stringify(ontv));
+await js(`document.querySelector('.beslis-rij:not([hidden]) [name=onthoud]').click()`);
+await klik('geen_lening');
+await klik('later');
+t = await js('document.getElementById("inhoud").innerText');
+check('W-004: teller na de beslissingen: één open, eerder op later', /1 open bijschrijving, waarvan 1 eerder op later gezet/.test(t), t.slice(0, 800));
+check('W-004: op later blijft het dagafschrift in de tijdelijke tabel', await js(`JSON.parse(localStorage.getItem('leningadministratie.afschriften')).length === 1`));
+await js(`document.getElementById('tab-eerder').click()`);
+await wacht(300);
+t = await js('document.getElementById("paneel-eerder").innerText');
+check('W-004: eerder ingelezen toont de statussen met terugdraaien bij geen lening', /ontvangst/.test(t) && /geen lening/.test(t) && /later/.test(t) && await js('document.querySelectorAll(".terugdraaien").length === 1'));
+t = await ga('#/instellingen');
+check('W-004: onthouden IBAN staat onder Instellingen', /NL00TEST0000000888/.test(t));
+t = await ga(`#/invoer/${ontv.id}`);
+check('W-004/V-05: ontvangst uit een afschrift: datum, bedrag en IBAN vergrendeld', /komt uit een bankafschrift/.test(t) && await js('document.querySelector("[name=bedrag]").readOnly && document.querySelector("[name=datum]").readOnly && document.querySelector("[name=tegenrekening]").readOnly'));
+await js(`document.getElementById('verwijder').click()`);
+await wacht(700);
+check('W-004/V-04: verwijderde ontvangst uit een afschrift blijft afgehandeld met status', await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data.afschriftboekingen.find((x) => x.id === '${PRIVE}|UI-K1').status === 'ontvangst_verwijderd'`));
+await ga('#/invoer/inlezen');
+await js(`document.querySelector('.beslis-rij:not([hidden]) [name=onthoud]') && null`);
+await klik('geen_lening');
+t = await js('document.getElementById("inhoud").innerText');
+check('W-004: na de laatste beslissing is het dagafschrift verwerkt en ingelezen tot bijgewerkt', /Geen open bijschrijvingen/.test(t) && await js(`JSON.parse(localStorage.getItem('leningadministratie.afschriften')).length === 0`) && /03-11-2026/.test(t));
+
 // W-031: de datamutatie krijgt de melding van het scherm als omschrijving.
 t = await ga('#/instellingen');
 await wacht(500);
 t = await js('document.getElementById("inhoud").innerText');
-check('W-031: datamutaties tonen wat er veranderde', /Ontvangst ingevoerd/.test(t), t.slice(0, 400));
+check('W-031: datamutaties tonen wat er veranderde', /Ontvangst bevestigd uit afschrift|Ontvangst ingevoerd/.test(t), t.slice(0, 400));
 
 check('geen JavaScript-fouten', fouten.length === 0);
 if (fouten.length) console.log(fouten.join('\n'));

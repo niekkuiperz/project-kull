@@ -3,6 +3,7 @@ import { VERSIE } from './versie.js';
 import { LokaleOpslag, ConflictFout } from './opslag/lokaal.js';
 import { verwerkAlles, legeAdministratie } from './engine/administratie.js';
 import { normaliseerVorm } from './engine/verwerking.js';
+import { ruimGeenLeningOp } from './engine/inlezen.js';
 import { vandaag, MIN_DATUM, MAX_DATUM } from './engine/datum.js';
 import { esc } from './ui/hulp.js';
 import * as dashboard from './ui/dashboard.js';
@@ -10,6 +11,7 @@ import * as leners from './ui/leners.js';
 import * as leningen from './ui/leningen.js';
 import * as leningkaart from './ui/leningkaart.js';
 import * as invoer from './ui/invoer.js';
+import * as inlezen from './ui/inlezen.js';
 import * as rapporten from './ui/rapporten.js';
 import * as instellingen from './ui/instellingen.js';
 import * as hulpScherm from './ui/help.js';
@@ -27,6 +29,7 @@ const ROUTES = [
   { patroon: /^#\/leningen$/, scherm: leningen, hulp: 'leningen' },
   { patroon: /^#\/leningen\/(nieuw|[\w-]+)$/, scherm: leningen, bewerk: true, hulp: 'lening-bewerken' },
   { patroon: /^#\/lening\/([\w-]+)$/, scherm: leningkaart, hulp: 'leningkaart' },
+  { patroon: /^#\/invoer\/inlezen$/, scherm: inlezen, hulp: 'inlezen' },
   { patroon: /^#\/invoer(?:\/([\w-]+))?$/, scherm: invoer, hulp: 'invoer' },
   { patroon: /^#\/rapporten$/, scherm: rapporten, hulp: 'rapporten' },
   { patroon: /^#\/instellingen$/, scherm: instellingen, hulp: 'instellingen' },
@@ -50,6 +53,11 @@ function normaliseer(data) {
     for (const w of l.wijzigingen) if (w.aflossingsvorm) w.aflossingsvorm = normaliseerVorm(w.aflossingsvorm);
   }
   for (const l of d.leners) l.tegenrekeningen ||= [];
+  // W-004: eigen rekeningen per geldgever en de inleesgegevens.
+  for (const g of d.geldgevers) g.rekeningen ||= [];
+  d.afschriftboekingen ||= [];
+  d.afschriften ||= [];
+  d.geen_lening_ibans ||= [];
   return d;
 }
 
@@ -82,6 +90,7 @@ export const app = {
     if (!this.kanBewerken()) throw new Error('Je hebt alleen leesrechten.');
     const kopie = structuredClone(this.data);
     aanpassing(kopie);
+    ruimGeenLeningOp(kopie);
     try {
       this.versie = await this.opslag.bewaar(kopie, this.versie, this.gebruiker?.naam || '', melding || '');
       this.data = kopie;

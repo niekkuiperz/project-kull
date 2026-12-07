@@ -82,7 +82,7 @@ function extern() {
 const suites = [];
 try {
   console.log('Rekenkern ...');
-  let r = await draai('node', ['--test', '--test-reporter=tap', 'tests/engine.test.mjs']);
+  let r = await draai('node', ['--test', '--test-reporter=tap', 'tests/engine.test.mjs', 'tests/inlezen.test.mjs']);
   suites.push({ naam: 'engine', titel: 'Rekenkern', code: r.code, tests: leesTap(r.uit) });
 
   console.log('Datamutaties ...');

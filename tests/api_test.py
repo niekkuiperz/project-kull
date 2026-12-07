@@ -339,5 +339,81 @@ check('W-031: lezer ziet de datamutaties', s == 200 and len(r['versies']) > 0, r
 s, r = l3.post('terugzetten', {'naar': v, 'vorige': v2 + 2})
 check('W-031: lezer kan niet terugzetten', s == 403, r)
 
+# ---- 2.0.0: W-004 afschrift inlezen (tijdelijke tabel, V-05, V-10) -----------
+PRIVE = 'NL00TEST0000009001'
+s, r = b2.get('laad')
+v = r['versie']
+d = r['data']
+d['geldgevers'] = [{'id': 'prive', 'naam': 'Privé', 'rekeningen': [PRIVE]}, {'id': 'bv', 'naam': 'BV', 'rekeningen': []}]
+s, r = b2.post('opslaan', {'vorige': v, 'data': d, 'reden': 'Geldgevers opgeslagen'})
+v = r['versie']
+dag = {'code': 'P-0401', 'iban': PRIVE, 'datum': '2026-04-01', 'beginsaldo': 0, 'eindsaldo': 50000, 'boekingen': [
+    {'nr': 0, 'kenmerk': 'K1', 'richting': 'bij', 'bedrag': 50000, 'boekdatum': '2026-04-01', 'valutadatum': '2026-04-01',
+     'bankcode': 'PMNT/RCDT/ESCT', 'naam': 'Fictief', 'iban': 'NL00TEST0000000101', 'omschrijving': 'rente'},
+    {'nr': 1, 'kenmerk': '', 'richting': 'af', 'bedrag': 1250, 'boekdatum': '2026-04-01', 'valutadatum': '2026-04-01',
+     'bankcode': 'PMNT/CCRD/POSD', 'naam': 'Winkel', 'iban': '', 'omschrijving': ''}]}
+s, r = l3.post('afschriften_opslaan', {'dagafschriften': [dag]})
+check('W-004: lezer kan geen afschrift inlezen', s == 403, r)
+s, r = l3.get('afschriften')
+check('W-004: lezer ziet de tijdelijke tabel niet', s == 403, r)
+s, r = b2.post('afschriften_opslaan', {'dagafschriften': [{**dag, 'iban': 'NL00TEST0000007777', 'code': 'X'}]})
+check('W-004: afschrift van een rekening die niet onder Instellingen staat geweigerd', s == 400, r)
+s, r = b2.post('afschriften_opslaan', {'dagafschriften': [{**dag, 'beginsaldo': '0'}]})
+check('W-004: ongeldig dagafschrift geweigerd', s == 400, r)
+s, r = b2.post('afschriften_opslaan', {'dagafschriften': [dag, dag]})
+check('W-004: hele dagafschrift opgeslagen in de tijdelijke tabel, dubbel overgeslagen', s == 200 and r['opgeslagen'] == 1 and r['overgeslagen'] == 1, r)
+s, r = b2.get('afschriften')
+check('W-004: tijdelijke tabel bevat het hele afschrift, ook afschrijvingen', s == 200 and len(r['dagafschriften']) == 1 and len(r['dagafschriften'][0]['boekingen']) == 2, r)
+s, r = b2.post('afschriften_verwijderen', {'codes': ['P-0401']})
+check('W-004: een onverwerkt dagafschrift wordt niet verwijderd', s == 200 and r['verwijderd'] == 0, r)
+# Beslissing: ontvangst uit afschrift, dagafschrift verwerkt (zoals de browser het opslaat).
+s, r = b2.get('laad')
+v = r['versie']
+voor = json.loads(json.dumps(r['data']))
+d = r['data']
+sleutel = PRIVE + '|K1'
+d['ontvangsten'].append({'id': 'oa1', 'datum': '2026-04-01', 'bedrag': 500, 'lener_id': 'p1', 'tegenrekening': 'NL00TEST0000000101', 'omschrijving': 'rente',
+                         'regels': [{'lening_id': 'l9', 'bedrag': 500}], 'bron': 'afschrift', 'afschrift_kenmerk': sleutel, 'afschrift_code': 'P-0401'})
+d['afschriftboekingen'] = [{'id': sleutel, 'rekening': PRIVE, 'kenmerk': 'K1', 'valutadatum': '2026-04-01', 'afschrift': 'P-0401', 'status': 'ontvangst', 'ontvangst_id': 'oa1'}]
+d['afschriften'] = [{'id': 'P-0401', 'rekening': PRIVE, 'datum': '2026-04-01', 'beginsaldo': 0, 'eindsaldo': 50000}]
+s, r = b2.post('opslaan', {'vorige': v, 'data': d, 'reden': 'Ontvangst bevestigd uit afschrift'})
+check('W-004: één beslissing is één datamutatie', s == 200 and r['versie'] == v + 1, r)
+v_besluit = r['versie']
+s, r = b2.post('afschriften_verwijderen', {'codes': ['P-0401']})
+check('W-004: verwerkt dagafschrift verdwijnt uit de tijdelijke tabel', s == 200 and r['verwijderd'] == 1, r)
+s, r = b2.post('afschriften_opslaan', {'dagafschriften': [dag]})
+check('W-004: een verwerkt dagafschrift wordt niet opnieuw opgeslagen', s == 200 and r['opgeslagen'] == 0 and r['overgeslagen'] == 1, r)
+# V-05: datum, bedrag en IBAN vergrendeld, ook geforceerd via de API.
+for veld, waarde in [('bedrag', 501), ('datum', '2026-04-02'), ('tegenrekening', 'NL00TEST0000000999')]:
+    d2 = json.loads(json.dumps(d))
+    d2['ontvangsten'][-1][veld] = waarde
+    s, r = b2.post('opslaan', {'vorige': v_besluit, 'data': d2})
+    check(f'W-004/V-05: {veld} van een ontvangst uit een afschrift kan niet worden gewijzigd', s == 400 and 'van de bank' in r.get('fout', ''), r)
+d2 = json.loads(json.dumps(d))
+d2['ontvangsten'][-1]['regels'] = [{'lening_id': 'l9', 'bedrag': 500, 'keuze': 'extra_aflossing'}]
+s, r = b2.post('opslaan', {'vorige': v_besluit, 'data': d2})
+check('W-004/V-05: verdeling van een ontvangst uit een afschrift mag wel wijzigen', s == 200, r)
+v_na = r['versie']
+# V-10: terugzetten zet ontvangsten en beslissingen samen terug.
+s, r = b2.post('terugzetten', {'naar': v_besluit - 1, 'vorige': v_na})
+check('W-004/V-10: terugzetten zet ontvangst, beslissing en verwerkt dagafschrift samen terug',
+      s == 200 and not r['data'].get('afschriftboekingen') and not r['data'].get('afschriften') and all(o['id'] != 'oa1' for o in r['data']['ontvangsten']), r)
+s, r = b2.post('afschriften_opslaan', {'dagafschriften': [dag]})
+check('W-004/V-10: na terugzetten kan het dagafschrift opnieuw worden ingelezen', s == 200 and r['opgeslagen'] == 1, r)
+s, r = b2.post('gebruiker_toevoegen', {'naam': 'Bewerker', 'email': 'bewerker@test.nl', 'rol': 'eigenaar'})
+tijd4 = r['tijdelijk_wachtwoord']
+e4 = Client()
+e4.sessie()
+e4.post('inloggen', {'email': 'bewerker@test.nl', 'wachtwoord': tijd4})
+s, r = e4.post('totp_start')
+e4.post('totp_bevestigen', {'code': totp(r['geheim'])})
+e4.post('wachtwoord', {'nieuw': 'een ander lang wachtwoord 4'})
+s, r = e4.get('afschriften')
+check('W-004: rol bewerken mag de tijdelijke tabel inzien', s == 200 and len(r['dagafschriften']) == 1, r)
+s, r = e4.post('afschriften_leegmaken')
+check('W-004: alleen de beheerder maakt de tijdelijke tabel leeg', s == 403, r)
+s, r = b2.post('afschriften_leegmaken')
+check('W-004: beheerder maakt de tijdelijke tabel leeg', s == 200 and r['verwijderd'] == 1, r)
+
 print(f'\n{sum(resultaten)} van {len(resultaten)} controles geslaagd')
 sys.exit(0 if all(resultaten) else 1)

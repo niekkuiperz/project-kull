@@ -223,6 +223,19 @@ function maakTabellen(PDO $pdo): void
         tijd BIGINT NOT NULL,
         data $groot NOT NULL
     )$eind");
+    // W-004/V-20: tijdelijke tabel met ingelezen dagafschriften (het hele
+    // afschrift). Los van de administratie: niet in de datamutaties en niet in
+    // de back-up. Een dagafschrift verdwijnt zodra al zijn bijschrijvingen
+    // beslist zijn. Bewust geen automatische termijn (besluit 07-12-2026).
+    $pdo->exec("CREATE TABLE IF NOT EXISTS kull_afschriften (
+        id $id,
+        code $tekst NOT NULL UNIQUE,
+        rekening $tekst NOT NULL,
+        datum $tekst NOT NULL,
+        inhoud $groot NOT NULL,
+        geladen_op BIGINT NOT NULL,
+        geladen_door $tekst NULL
+    )$eind");
     $pdo->exec("CREATE TABLE IF NOT EXISTS kull_wensen (
         id $id,
         tijd BIGINT NOT NULL,

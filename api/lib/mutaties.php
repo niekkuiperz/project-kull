@@ -251,3 +251,26 @@ function vatSamen(array $mutatie): string
     }
     return $delen ? implode('; ', $delen) : 'geen wijziging';
 }
+
+/**
+ * W-004/V-05: van een ontvangst uit een afschrift komen datum, bedrag en IBAN
+ * van de bank; die mogen niet veranderen (verwijderen mag wel, V-04).
+ * Geeft een foutmelding of null.
+ */
+function vergrendeldGeschonden(array $mutatie): ?string
+{
+    foreach ($mutatie['wijzigingen'] as $w) {
+        if ($w['soort'] !== 'ontvangsten' || $w['oud'] === null || $w['nieuw'] === null) {
+            continue;
+        }
+        if (($w['oud']['bron'] ?? '') !== 'afschrift') {
+            continue;
+        }
+        foreach (['bron', 'datum', 'bedrag', 'tegenrekening', 'afschrift_kenmerk'] as $veld) {
+            if (canoniek($w['oud'][$veld] ?? null) !== canoniek($w['nieuw'][$veld] ?? null)) {
+                return 'Datum, bedrag en IBAN van een ontvangst uit een afschrift komen van de bank en kunnen niet worden gewijzigd.';
+            }
+        }
+    }
+    return null;
+}

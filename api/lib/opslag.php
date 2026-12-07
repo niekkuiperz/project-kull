@@ -114,6 +114,9 @@ function slaMutatieOp(array $stand, mixed $nieuw, array $gebruiker, string $soor
     if (isLeeg($m)) {
         return $stand['mutatie_id'];
     }
+    if ($soort === 'wijziging' && ($fout = vergrendeldGeschonden($m)) !== null) {
+        throw new ApiFout($fout);
+    }
     // Punt 7: weiger als de vastgelegde mutatie niet precies de nieuwe stand oplevert.
     if (!mutatieKlopt($stand['data'], $nieuw, $m)) {
         throw new ApiFout('Opslaan geweigerd: de wijziging kon niet precies worden vastgelegd. Er is niets veranderd.', 500);
@@ -157,4 +160,64 @@ function standOp(int $doel): mixed
         throw new ApiFout('Terugrekenen gaf niet precies de stand van toen (controlegetal klopt niet). Er is niets veranderd.', 500);
     }
     return $doel === 0 ? null : $data;
+}
+
+/** W-004: controle op de vorm van een dagafschrift uit de browser. */
+function controleerDagafschrift(mixed $d): array
+{
+    $fout = fn () => throw new ApiFout('Ongeldig dagafschrift.');
+    if (!is_array($d)) {
+        $fout();
+    }
+    $tekst = function ($v, int $max) use ($fout): string {
+        if (!is_string($v) || mb_strlen($v) > $max) {
+            $fout();
+        }
+        return $v;
+    };
+    $datum = function ($v) use ($fout): string {
+        if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
+            $fout();
+        }
+        return $v;
+    };
+    $geheel = function ($v) use ($fout): int {
+        if (!is_int($v)) {
+            $fout();
+        }
+        return $v;
+    };
+    $boekingen = $d['boekingen'] ?? null;
+    if (!is_array($boekingen) || !array_is_list($boekingen) || count($boekingen) > 2000) {
+        $fout();
+    }
+    $uit = [
+        'code' => $tekst($d['code'] ?? null, 100),
+        'iban' => strtoupper(preg_replace('/\s+/', '', $tekst($d['iban'] ?? null, 40))),
+        'datum' => $datum($d['datum'] ?? null),
+        'beginsaldo' => $geheel($d['beginsaldo'] ?? null),
+        'eindsaldo' => $geheel($d['eindsaldo'] ?? null),
+        'boekingen' => [],
+    ];
+    if ($uit['code'] === '' || $uit['iban'] === '') {
+        $fout();
+    }
+    foreach ($boekingen as $b) {
+        if (!is_array($b) || !in_array($b['richting'] ?? null, ['bij', 'af'], true)) {
+            $fout();
+        }
+        $uit['boekingen'][] = [
+            'nr' => $geheel($b['nr'] ?? null),
+            'kenmerk' => $tekst($b['kenmerk'] ?? '', 100),
+            'richting' => $b['richting'],
+            'bedrag' => $geheel($b['bedrag'] ?? null),
+            'boekdatum' => $datum($b['boekdatum'] ?? null),
+            'valutadatum' => $datum($b['valutadatum'] ?? null),
+            'bankcode' => $tekst($b['bankcode'] ?? '', 40),
+            'naam' => $tekst($b['naam'] ?? '', 200),
+            'iban' => $tekst($b['iban'] ?? '', 40),
+            'omschrijving' => $tekst($b['omschrijving'] ?? '', 1000),
+        ];
+    }
+    return $uit;
 }

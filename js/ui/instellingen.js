@@ -25,9 +25,15 @@ export function toon(app, root) {
     ${bewerk ? `<section>
       <h2>Geldgevers</h2>
       <form id="geldgevers" class="formulier smal">
-        ${app.data.geldgevers.map((g) => `<label>Naam voor "${esc(g.id)}"<input name="${esc(g.id)}" value="${esc(g.naam)}" required></label>`).join('')}
+        ${app.data.geldgevers.map((g) => `<label>Naam voor "${esc(g.id)}"<input name="${esc(g.id)}" value="${esc(g.naam)}" required></label>
+          <label>Eigen rekeningen van "${esc(g.naam)}" (IBAN, één per regel)<textarea name="rek_${esc(g.id)}" rows="2">${esc((g.rekeningen || []).join('\n'))}</textarea><span class="hint">Alleen afschriften van deze rekeningen worden ingelezen (Invoer, Afschrift inlezen).</span></label>`).join('')}
         <button class="knop" type="submit">Opslaan</button>
       </form>
+    </section>
+    <section>
+      <h2>Geen lening onthouden</h2>
+      <p>IBAN's waarvan je bij het inlezen van een afschrift hebt gekozen dat ze nooit een lening zijn. Bij een bijschrijving van zo'n IBAN stelt Kuparium "geen lening" voor; je beslist toch per bijschrijving. Komt een IBAN bij een lener te staan, dan verdwijnt hij uit deze lijst.</p>
+      <div id="geen-lening">${geenLeningHtml(app)}</div>
     </section>` : ''}
 
     <section>
@@ -66,7 +72,25 @@ export function toon(app, root) {
   root.querySelector('#geldgevers')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    await app.wijzig((d) => { for (const g of d.geldgevers) g.naam = String(f.get(g.id) || g.naam).trim(); }, 'Geldgevers opgeslagen');
+    const rekeningen = Object.fromEntries(app.data.geldgevers.map((g) => [g.id, String(f.get(`rek_${g.id}`) || '').split(/[\n,;]+/).map((r) => r.replace(/\s+/g, '').toUpperCase()).filter(Boolean)]));
+    const alle = Object.values(rekeningen).flat();
+    if (new Set(alle).size !== alle.length) { melding.innerHTML = meldingen(['Een eigen rekening kan maar bij één geldgever horen.']); return; }
+    if (alle.some((r) => !/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(r))) { melding.innerHTML = meldingen(['Een eigen rekening is geen geldige IBAN.']); return; }
+    melding.innerHTML = '';
+    await app.wijzig((d) => {
+      for (const g of d.geldgevers) {
+        g.naam = String(f.get(g.id) || g.naam).trim();
+        g.rekeningen = rekeningen[g.id] || [];
+      }
+    }, 'Geldgevers opgeslagen');
+  });
+
+  root.querySelector('#geen-lening')?.addEventListener('click', async (e) => {
+    const iban = e.target.dataset?.iban;
+    if (!iban) return;
+    if (await app.wijzig((d) => { d.geen_lening_ibans = d.geen_lening_ibans.filter((x) => x.id !== iban); }, 'Onthouden IBAN verwijderd')) {
+      root.querySelector('#geen-lening').innerHTML = geenLeningHtml(app);
+    }
   });
 
   root.querySelector('#export').addEventListener('click', () => {
@@ -117,6 +141,13 @@ export function toon(app, root) {
   });
 
   toonHistorie(app, root.querySelector('#historie'));
+}
+
+function geenLeningHtml(app) {
+  const lijst = app.data.geen_lening_ibans || [];
+  if (!lijst.length) return '<p class="leeg">Geen onthouden IBAN\'s.</p>';
+  return `<table class="tabel compact"><thead><tr><th>IBAN</th><th>Sinds</th><th>Door</th><th></th></tr></thead><tbody>
+    ${lijst.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(formatDatum(x.datum))}</td><td>${esc(x.door || '')}</td><td><button type="button" class="link" data-iban="${esc(x.id)}">Verwijderen</button></td></tr>`).join('')}</tbody></table>`;
 }
 
 async function toonHistorie(app, el) {

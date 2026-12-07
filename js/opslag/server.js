@@ -117,6 +117,21 @@ export class ServerOpslag {
     return (await this.verzoek('versie', { extra: `&id=${Number(versie)}` })).data;
   }
 
+  // ---- W-004/V-20: tijdelijke tabel met ingelezen dagafschriften -------------
+  async afschriften() { return (await this.verzoek('afschriften')).dagafschriften; }
+  async slaAfschriftenOp(dagafschriften) {
+    let opgeslagen = 0;
+    let overgeslagen = 0;
+    for (let i = 0; i < dagafschriften.length; i += 200) {
+      const r = await this.verzoek('afschriften_opslaan', { methode: 'POST', gegevens: { dagafschriften: dagafschriften.slice(i, i + 200) } });
+      opgeslagen += r.opgeslagen;
+      overgeslagen += r.overgeslagen;
+    }
+    return { opgeslagen, overgeslagen };
+  }
+  verwijderAfschriften(codes) { return this.verzoek('afschriften_verwijderen', { methode: 'POST', gegevens: { codes } }); }
+  leegAfschriften() { return this.verzoek('afschriften_leegmaken', { methode: 'POST' }); }
+
   // ---- Gebruikersbeheer (beheerder) -----------------------------------------
   async gebruikers() { return (await this.verzoek('gebruikers')).gebruikers; }
   voegGebruikerToe(gegevens) { return this.verzoek('gebruiker_toevoegen', { methode: 'POST', gegevens }); }
