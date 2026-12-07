@@ -1,6 +1,6 @@
 # Testrapport Kuparium 2.0.0
 
-Gedraaid op 2026-12-07 14:02 UTC, commit 0eec1dc, testplan voor versie 2.0.0.
+Gedraaid op 2026-12-07 14:20 UTC, commit 413fa6b, testplan voor versie 2.0.0.
 
 **Uitslag: GESLAAGD**
 
@@ -12,8 +12,8 @@ Gedraaid op 2026-12-07 14:02 UTC, commit 0eec1dc, testplan voor versie 2.0.0.
 | Aanvalstests (lokaal) | 46 | 46 |
 | Sessie (W-025) | 5 | 5 |
 | Rechten per rol (API en schermen) | 73 | 73 |
-| Schermen (proefmodus) | 88 | 88 |
-| **Samen** | **427** | **427** |
+| Schermen (proefmodus) | 89 | 89 |
+| **Samen** | **428** | **428** |
 
 ## Per eis
 
@@ -57,7 +57,7 @@ Gedraaid op 2026-12-07 14:02 UTC, commit 0eec1dc, testplan voor versie 2.0.0.
 | W-001 | Extra aflossing verlaagt de rente bij elke vorm | gebouwd | 5 van 5 | geslaagd |
 | W-002 | Gedeeltelijke kwijtschelding of schenking | gebouwd | 5 van 5 | geslaagd |
 | W-003 | Testknoppen alleen in proefmodus en testomgeving | gebouwd | 1 van 1 | geslaagd |
-| W-004 | Afschrift inlezen (camt.053) | gebouwd | 60 van 60 | geslaagd |
+| W-004 | Afschrift inlezen (camt.053) | gebouwd | 61 van 61 | geslaagd |
 | W-005 | Einddatum niet altijd verplicht | gebouwd | 6 van 6 | geslaagd |
 | W-006 | Wensformulier | gebouwd | 18 van 18 | geslaagd |
 | W-007 | E-mail bij verdacht inloggen | gepland |  | gepland |

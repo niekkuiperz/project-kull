@@ -294,6 +294,7 @@ const vulIn = async (iban, lener) => js(`(() => {
 await vulIn('NL00 TEST 0000 0009 99', 'pg');
 await wacht(300);
 check('W-030: onbekende IBAN geeft de vraag om hem toe te voegen', await js('!!document.querySelector("[name=iban_toevoegen]") && /Proef G/.test(document.getElementById("iban-vraag").innerText)'));
+check('W-004/T-04: keuzerondjes van de IBAN-vraag op gewone maat, naast hun tekst', await js(`(() => { const r = document.querySelector('[name=iban_toevoegen]'); const l = r.closest('label'); return r.getBoundingClientRect().width < 30 && getComputedStyle(l).display === 'flex'; })()`));
 await js(`document.querySelector('#ontvangst-form button[type=submit]').click()`);
 await wacht(400);
 check('W-030: zonder keuze niet opslaan', /Kies of de IBAN/.test(await js('document.getElementById("meldingen").innerText')));
