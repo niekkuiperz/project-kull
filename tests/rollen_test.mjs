@@ -163,7 +163,7 @@ for (const [naam, doe] of verbodenEigenaar) {
 }
 check('rollen: na de pogingen van de eigenaar zijn gegevens, gebruikers en wensen ongewijzigd', (await stand()) === voorEigenaar);
 const { r: eigenLaad } = await eg.client.get('laad');
-res = await eg.client.post('opslaan', { vorige: eigenLaad.versie, data: eigenLaad.data });
+res = await eg.client.post('opslaan', { vorige: eigenLaad.versie, data: { ...eigenLaad.data, leners: [...eigenLaad.data.leners, { id: 'rol-p', naam: 'Fictief door eigenaar', tegenrekeningen: [] }] } });
 check('rollen: eigenaar kan gegevens opslaan', res.s === 200 && res.r.versie === eigenLaad.versie + 1, res);
 
 // ---- 2. Schermen: ingelogd als lezer en als eigenaar ------------------------

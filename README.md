@@ -60,9 +60,10 @@ De app draait op een gewoon webhostingpakket met PHP en MySQL, zoals Antagonist,
 - **Wachtwoorden** worden opgeslagen met de standaard hashfunctie van PHP (`password_hash`), nooit leesbaar. Minimaal 12 tekens.
 - **Geheimen van de authenticator-apps** staan versleuteld in de database, met de `sleutel` uit het configuratiebestand.
 - **Blokkade:** na 5 mislukte pogingen (wachtwoord of code) op een account, of 20 vanaf één IP-adres, is inloggen 15 minuten geblokkeerd. Een code uit de app werkt maar één keer.
-- **Sessies** verlopen na 30 minuten zonder activiteit en altijd na 12 uur. Bij het blokkeren of herstellen van een account, of een nieuw wachtwoord, vervallen de open sessies van die gebruiker direct.
+- **Sessies** verlopen na 10 minuten zonder activiteit (typen en klikken tellen mee) en altijd na 12 uur. De app gaat elke minuut na of de sessie nog geldig is (`sessie_status`, verlengt de sessie niet) en haalt bij verlopen direct alle gegevens van het scherm. Bij het blokkeren of herstellen van een account, of een nieuw wachtwoord, vervallen de open sessies van die gebruiker direct.
 - **Rollen** worden op de server gecontroleerd: `beheerder` (alles, ook gebruikers), `eigenaar` (bewerken), `lezer` (alleen lezen). De knoppen in de app volgen dat alleen.
-- **Versiebeheer (gegevens):** elke keer opslaan maakt een nieuwe versie; via de app is geen versie te wijzigen of te wissen. Slaan twee mensen tegelijk op, dan wordt de tweede geweigerd met een melding om te herladen.
+- **Datamutaties (gegevens, W-031):** de database bewaart één actuele stand (`kull_stand`); elke opslag is één datamutatie (`kull_mutaties`) met wie, wanneer, de app-versie (door de server uit `js/versie.js` gelezen), een omschrijving en alleen de veranderde onderdelen met hun oude en nieuwe inhoud. Bij elke opslag controleert de server dat de mutatie precies de nieuwe stand oplevert en teruggedraaid de oude, en bewaart een controlegetal (SHA-256) van de stand erna. Terugzetten rekent de datamutaties sinds dat moment terug en is zelf een datamutatie. Bij elke nieuwe app-versie komt er één volledige kopie bij (`kull_kopieen`). Via de app is geen datamutatie te wijzigen of te wissen. Slaan twee mensen tegelijk op, dan wordt de tweede geweigerd met een melding om te herladen. De eerste keer na de overstap worden de oude volledige kopieën (`kull_versies`, tot en met 1.5.0) omgezet, met controle; de oude tabel blijft staan tot die met de hand wordt verwijderd.
+- **Afschriften (W-004):** de browser leest de camt.053-zip (eigen zip- en XML-lezer, geen DTD of externe entiteiten); de server krijgt de dagafschriften als gegevens in de tijdelijke tabel `kull_afschriften`, alleen voor de rollen beheerder en bewerken, en alleen voor eigen rekeningen onder Instellingen. Een dagafschrift verdwijnt zodra al zijn bijschrijvingen beslist zijn. De tabel zit niet in de datamutaties en niet in de back-up.
 - **Logboek:** inlogpogingen en wijzigingen in accounts staan onder *Gebruikers*.
 - **Afscherming:** `api/.htaccess` laat alleen `api/index.php` toe; de hoofd-`.htaccess` zet beveiligingskoppen (onder meer een Content Security Policy) en verbergt de testbestanden.
 
@@ -97,7 +98,7 @@ Inrichten (bij Plesk):
    'hosts' => ['test.jouwdomein.nl'],
    'app_naam' => 'Kuparium TEST',
    ```
-5. **Extra wachtwoord op de hele site** via *Password-Protected Directories* in Plesk (map `/`), zodat de testsite niet eens het inlogscherm laat zien aan buitenstaanders.
+5. **Geen extra wachtwoord op de hele site** (besluit 06-12-2026): de testsite heeft dezelfde toegang als productie, wachtwoord plus tweestapsverificatie in de app.
 6. **Bestanden** uploaden zoals bij productie, met de versie die je wilt testen.
 7. **Eerste account** aanmaken met de installatiecode van de test, en de authenticator-app koppelen (een aparte invoer in de app, met de naam uit `app_naam`).
 
@@ -110,7 +111,7 @@ Per nieuwe versie:
 3. **Verschillenoverzicht:** kies in de test onder Instellingen, *Nieuwe versie controleren*, dezelfde back-up. De nieuwe versie rekent de gegevens opnieuw door op de peildatum van de back-up en toont per lening saldo, achterstand, rente, aflossing en de volgende termijn, oud naast nieuw. Elk verschil moet verklaard zijn (uit de wijzigingen in de Versiegeschiedenis). Dit kan ook in de proefmodus, zonder server: de back-up wordt alleen in de browser gelezen.
 4. **Testgegevens terug:** klik direct na het verschillenoverzicht in de test op *Alles leegmaken* en daarna op *Fictieve testgegevens laden* (Instellingen; die knoppen bestaan alleen in de proefmodus en de testomgeving, nooit op productie). Controleer dat er geen echte leners of leningen meer staan. Zo staan echte gegevens niet langer dan nodig op twee plekken, en gebeurt al het handmatige testen op fictieve gegevens.
 5. **Handmatig testen** in de test op de fictieve testgegevens, daarna akkoord, dan uitrollen naar productie zoals gewoonlijk (back-up in Plesk, zip, controleren).
-6. **Opruimen:** de teruggezette kopie van productie blijft in Versiebeheer van de testdatabase staan, ook na *Alles leegmaken*. Wil je ook die weg, leeg dan in phpMyAdmin van de **testdatabase** de tabel `kull_versies` en laad daarna opnieuw de fictieve testgegevens; controleer twee keer dat je in de testdatabase zit.
+6. **Opruimen:** de teruggezette kopie van productie blijft in de datamutaties van de testdatabase staan, ook na *Alles leegmaken*. Wil je ook die weg, leeg dan in phpMyAdmin van de **testdatabase** de tabellen `kull_mutaties`, `kull_kopieen` en `kull_afschriften`, verwijder de rij in `kull_stand` (en uit de tijd van 1.5.0 eventueel `kull_versies`) en laad daarna opnieuw de fictieve testgegevens; controleer twee keer dat je in de testdatabase zit.
 
 ## Openbare repository: wat er nooit in mag
 
@@ -162,7 +163,7 @@ Deze regels bepalen de uitkomsten. Controleer ze tegen de contracten.
 | F-19 | Leningkaart | Leningkaart, afdrukbaar |
 | F-20 | Jaaroverzicht per lener | Rapporten |
 | F-21, F-22, N-01, N-02 | Rollen, online, eigen accounts, tweestapsverificatie | `api/`, menu Gebruikers |
-| N-03 | Versiebeheer van de gegevens en back-up | Database, Instellingen |
+| N-03 | Datamutaties van de gegevens en back-up | Database, Instellingen |
 | N-04 | Rekenregels beschermd | Rekenregels zitten in de code, niet in bewerkbare cellen |
 | N-05 | PDF en papier | Afdrukknoppen |
 | N-07 | Werkinstructie | Menu Hulp (werkinstructie plus uitleg per scherm; vraagteken bij elke schermtitel) |
@@ -204,6 +205,7 @@ In de testomgeving: `tests/acceptatie/vergelijk_omgevingen.js` in de console van
 
 Het versienummer staat in `js/versie.js` en rechtsboven in de app. Werk bij elke versie ook `js/ui/versies.js` bij (de pagina Versiegeschiedenis): zonder namen, leningnummers, echte bedragen of namen van geldgevers, en bij beveiliging alleen wat beter werd, niet hoe iets te omzeilen was. Per versie: wensen kiezen uit de wensenlijst, lokaal bouwen en alle tests draaien, testen in de proefmodus, en pas na akkoord naar GitHub en de server. Vlak voor het uitrollen een database-export in Plesk en een back-upbestand uit de app.
 
+- **2.0.0** Afschrift inlezen (W-004): camt.053 lezen in de browser, tijdelijke tabel `kull_afschriften`, voorstel per bijschrijving, beslissen per bijschrijving, ingelezen tot en saldocontrole per rekening; eigen rekeningen en onthouden IBAN's onder Instellingen. Datamutaties in plaats van een volledige kopie per opslag (W-031; nieuwe tabellen `kull_stand`, `kull_mutaties`, `kull_kopieen`; eenmalige omzetting van `kull_versies`, die blijft staan). IBAN alleen na een vraag aan een lener toevoegen (W-030). Sessie na 10 minuten zonder activiteit, gegevens direct afgeschermd (W-025, sessiedeel). Databasewijziging: vier nieuwe tabellen.
 - **1.5.0** Testomgeving (W-011): veiligheidsslot zodat een testsite nooit de configuratie van productie gebruikt (instellingen `omgeving` en `hosts`), oranje balk "TESTOMGEVING" op elk scherm, back-up bevat de kerncijfers per lening en de appversie, en onder Instellingen *Nieuwe versie controleren*: oud en nieuw per lening naast elkaar. Geen databasewijziging.
 - **1.4.0** Te veel betaald gaat naar de open termijnen, oudste eerst, met een keuze voor het restant (volgende termijn, extra aflossing, terugstorten); hele ontvangst terugstorten kan ook; waarschuwing bij vooruitbetaalde rente na 30 juni van het volgende jaar (W-019). Herleidbaarheid: kolom "Betaald met" in het termijnschema en "Gebruikt voor" in de betalingshistorie, ook op de afdruk. Hulp staat rechts in de kop (W-023). Nieuwe pagina Versiegeschiedenis onder Hulp en via het versienummer, voor alle rollen, geanonimiseerd (W-024; inhoud in `js/ui/versies.js`). Onder Instellingen heet de lijst met opgeslagen gegevensversies nu Versiebeheer. Geen databasewijziging.
 - **1.3.0** Annuïtair rekent zoals in de praktijk: vaste aflossing (hoofdsom gedeeld door het aantal termijnen) plus vaste rente over de helft van de hoofdsom (W-022). Nieuwe afspraak na een verstreken einddatum neemt de openstaande aflossing mee. Beheerder kan een gebruiker verwijderen; de naam blijft in het logboek (W-020; nieuwe tabel `kull_verwijderde_gebruikers`). Beginstand: de eerste termijn is één periode na de beginstand, niet op de beginstanddatum zelf. Herstel: waarschuwingen bij het herberekenen na een extra aflossing gingen verloren.

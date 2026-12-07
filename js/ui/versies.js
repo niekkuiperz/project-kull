@@ -4,15 +4,33 @@
 // Bewust geanonimiseerd: geen namen van leners, geen leningnummers, geen
 // echte bedragen en geen namen van geldgevers. Bij beveiliging staat wat er
 // beter werd, niet hoe iets te omzeilen was.
-// Niet te verwarren met Versiebeheer onder Instellingen: dat zijn de
-// opgeslagen versies van de gegevens.
+// Datum leeg zolang de versie nog niet live is ("nog niet live"); vul de
+// live-datum in op de dag van uitrol, vlak voordat de zip wordt gemaakt.
+// Niet te verwarren met Datamutaties onder Instellingen (vroeger
+// Versiebeheer): dat zijn de opgeslagen wijzigingen van de gegevens.
 
 import { esc } from './hulp.js';
 import { VERSIE } from '../versie.js';
 
 export const VERSIES = [
   {
-    versie: '1.5.0', datum: '2026-11-25',
+    versie: '2.0.0', datum: '',
+    functioneel: [
+      'Afschrift inlezen (onder Invoer): lees de camt.053-export van de bank in. Het afschrift komt één keer in een tijdelijke tabel, zodat je later verder kunt, ook op een andere computer. Per bijschrijving stelt de app een lener en lening voor, met de reden; jij beslist per bijschrijving: bevestigen, koppelen aan een al ingevoerde ontvangst, geen lening of later. Elke beslissing wordt meteen apart opgeslagen.',
+      'Per eigen rekening zie je tot welke datum het afschrift is ingelezen. Ontbreekt er een afschrift, dan krijg je een waarschuwing. Eerder afgehandelde bijschrijvingen worden niet opnieuw aangeboden.',
+      'Van een ontvangst uit een afschrift zijn datum, bedrag en IBAN niet te wijzigen. Verwijder je zo\'n ontvangst, dan wordt de bijschrijving niet opnieuw aangeboden.',
+      'Onder Instellingen: eigen rekeningen per geldgever en een lijst met IBAN\'s die je als geen lening hebt onthouden.',
+      'Een IBAN wordt pas na een vraag aan een lener toegevoegd: toevoegen of niet toevoegen. Staat de IBAN bij een andere lener, dan krijg je een waarschuwing.',
+      'Versiebeheer heet nu Datamutaties. Elke wijziging is één datamutatie met wie, wanneer, de versie van de app en wat er veranderde. Alle datamutaties zijn te doorlopen; terugzetten naar een eerder moment is zelf ook een datamutatie, dus niets gaat verloren.',
+    ],
+    veiligheid: [
+      'Na 10 minuten zonder typen of klikken word je uitgelogd (was 30). De gegevens verdwijnen dan direct van het scherm, ook als het tabblad pas later weer actief wordt.',
+      'Van elke wijziging wordt alleen vastgelegd wat er veranderde, met een controle dat de vastlegging precies klopt; de server bepaalt welke versie van de app de wijziging maakte. Bij elke nieuwe versie wordt een volledige kopie bewaard.',
+      'Afschriften worden in de browser gelezen; de server leest zelf geen bankbestanden. Alleen beheerder en bewerken kunnen afschriften inlezen.',
+    ],
+  },
+  {
+    versie: '1.5.0', datum: '2026-12-06',
     functioneel: [
       'Een back-up bevat ook de kerncijfers per lening (saldo, achterstand, rente, aflossing, volgende termijn) en het versienummer van de app.',
       'Onder Instellingen: Nieuwe versie controleren. Kies een back-up van de vorige versie; de app toont per lening oud en nieuw naast elkaar.',
@@ -20,7 +38,6 @@ export const VERSIES = [
     ],
     veiligheid: [
       'De testomgeving heeft een eigen database, eigen accounts en een eigen configuratie. De app weigert te starten als een testsite de configuratie van de echte administratie zou gebruiken.',
-      'De testomgeving is extra afgeschermd met een wachtwoord op de hele site.',
     ],
   },
   {
@@ -96,7 +113,7 @@ export const VERSIES = [
   },
 ];
 
-const datumNl = (iso) => iso.split('-').reverse().join('-');
+const datumNl = (iso) => (iso ? iso.split('-').reverse().join('-') : 'nog niet live');
 
 export function toon(app, root) {
   const lijst = (items) => (items.length ? `<ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="hint">Geen.</p>');

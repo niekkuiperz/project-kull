@@ -225,8 +225,9 @@ s, r = b.get('laad')
 huidig = r['versie']
 
 
-def poging(_):
-    return b.post('opslaan', {'vorige': huidig, 'data': DATA})[0]
+def poging(i):
+    # Elke poging een andere wijziging; sinds 2.0.0 (W-031) maakt opslaan zonder verschil geen nieuwe datamutatie.
+    return b.post('opslaan', {'vorige': huidig, 'data': {**DATA, 'leners': [{'id': f'gelijk-{i}', 'naam': f'Fictief {i}'}]}})[0]
 
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:

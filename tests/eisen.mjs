@@ -16,9 +16,10 @@
 // Status: gebouwd (moet getest worden), deels (gebouwd met een bekende
 // beperking), gepland (nog niet gebouwd), te_beoordelen, vervallen.
 // Suites: engine (rekenkern), api, aanval (beveiliging, alleen lokaal),
-// rollen (rechten per rol, API en schermen), ui (schermen in een onzichtbare Chrome).
+// rollen (rechten per rol, API en schermen), ui (schermen in een onzichtbare Chrome),
+// opslag (datamutaties, W-031), sessie (sessie verlopen, W-025).
 
-export const GELDIG_VOOR = '1.5.0';
+export const GELDIG_VOOR = '2.0.0';
 
 export const EISEN = [
   // ---- Eisendocument: functioneel ------------------------------------------
@@ -120,7 +121,13 @@ export const EISEN = [
   { id: 'W-003', titel: 'Testknoppen alleen in proefmodus en testomgeving', status: 'gebouwd', sinds: '1.1.0',
     auto: [['ui', /^proefmodus: testknoppen zichtbaar$/]],
     hand: ['Op productie onder Instellingen: geen knoppen "Fictieve testgegevens laden" en "Alles leegmaken".'] },
-  { id: 'W-004', titel: 'Afschrift inlezen (camt.053)', status: 'gepland', auto: [] },
+  { id: 'W-004', titel: 'Afschrift inlezen (camt.053)', status: 'gebouwd', sinds: '2.0.0',
+    auto: [['engine', /^W-004/], ['api', /^W-004/], ['ui', /^W-004/]],
+    hand: [
+      'Op de testomgeving de echte zip van beide rekeningen inlezen (nooit in de repository) en per rekening beoordelen hoe vaak het voorstel klopte.',
+      'W-004/V-14: op alle echte bestanden nagaan dat het kenmerk van de bank per rekening uniek is over de tijd (kenmerken tellen, geen namen of bedragen noteren).',
+      'Op de testomgeving een dagafschrift inlezen, op een andere computer verder nalopen zonder de zip opnieuw te kiezen.',
+    ] },
   { id: 'W-005', titel: 'Einddatum niet altijd verplicht', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-005/], ['ui', /einddatum/i]] },
   { id: 'W-006', titel: 'Wensformulier', status: 'gebouwd', sinds: '1.2.0', auto: [['api', /wens|status is bijgewerkt|onbekende status/], ['ui', /wens|teller/]] },
   { id: 'W-007', titel: 'E-mail bij verdacht inloggen', status: 'gepland', auto: [] },
@@ -134,7 +141,7 @@ export const EISEN = [
     hand: [
       'Testomgeving: oranje balk, versie van de nieuwe app rechtsboven, inloggen met een eigen testaccount.',
       'Back-up van productie terugzetten in de test en tests/acceptatie/vergelijk_omgevingen.js in beide omgevingen draaien: alle controlegetallen gelijk, behalve waar de Versiegeschiedenis een verschil verklaart.',
-      'Direct na de vergelijking de testomgeving opnieuw laden met de fictieve testgegevens (Instellingen, Alles leegmaken, dan Fictieve testgegevens laden) en nagaan dat er geen echte leners of leningen meer staan. Alle andere controles met de hand gebeuren daarna op de fictieve testgegevens. Let op: de teruggezette kopie blijft in Versiebeheer van de testdatabase staan; zie README, Opruimen.',
+      'Direct na de vergelijking de testomgeving opnieuw laden met de fictieve testgegevens (Instellingen, Alles leegmaken, dan Fictieve testgegevens laden) en nagaan dat er geen echte leners of leningen meer staan. Alle andere controles met de hand gebeuren daarna op de fictieve testgegevens. Let op: de teruggezette kopie blijft in de datamutaties van de testdatabase staan; zie README, Opruimen.',
     ] },
   { id: 'W-012', titel: 'AVG, cookies en bewaartermijnen', status: 'gepland', auto: [] },
   { id: 'W-013', titel: 'Termijnen standaard aan het einde van de maand', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-013/], ['ui', /eerste vervaldatum/]] },
@@ -153,11 +160,19 @@ export const EISEN = [
   { id: 'W-022', titel: 'Annuïtair zoals in de praktijk', status: 'gebouwd', sinds: '1.3.0', auto: [['engine', /^W-022/]] },
   { id: 'W-023', titel: 'Hulp rechts bovenin', status: 'gebouwd', sinds: '1.4.0', auto: [['ui', /Hulp/]] },
   { id: 'W-024', titel: 'Versiegeschiedenis onder Hulp', status: 'gebouwd', sinds: '1.4.0', auto: [['ui', /[Vv]ersiegeschiedenis|per versie/]] },
-  { id: 'W-025', titel: 'Sessie verlopen: gegevens afschermen, invoer niet kwijt', status: 'gepland', auto: [] },
-  { id: 'W-026', titel: 'Annuïtair als echte annuïteit tonen', status: 'te_beoordelen', auto: [] },
+  { id: 'W-025', titel: 'Sessie verlopen: gegevens afschermen, invoer niet kwijt', status: 'deels', sinds: '2.0.0',
+    auto: [['sessie', /^W-025/]],
+    opmerking: 'In 2.0.0 alleen het sessiedeel (10 minuten, activiteit telt, afschermen bij verlopen); de concepten komen later (besluit 07-12-2026, W-004/V-19).',
+    hand: ['Op de testomgeving 10 minuten niets doen: gegevens verdwijnen van het scherm en het inlogscherm verschijnt; ook na slaapstand van de computer.'] },
+  { id: 'W-026', titel: 'Annuïtair als echte annuïteit tonen', status: 'gepland', auto: [] },
   { id: 'W-027', titel: 'Totalen boven de tabel Leningen', status: 'te_beoordelen', auto: [] },
   { id: 'W-028', titel: 'Overzicht als dashboard', status: 'te_beoordelen', auto: [] },
   { id: 'W-029', titel: 'Bedrag van de acties op het Overzicht', status: 'te_beoordelen', auto: [] },
-  { id: 'W-030', titel: 'IBAN alleen na een vraag aan een lener toevoegen', status: 'gepland', auto: [] },
-  { id: 'W-031', titel: 'Datamutaties in plaats van Versiebeheer', status: 'gepland', auto: [] },
+  { id: 'W-030', titel: 'IBAN alleen na een vraag aan een lener toevoegen', status: 'gebouwd', sinds: '2.0.0', auto: [['engine', /^W-030/], ['ui', /^W-030/]] },
+  { id: 'W-031', titel: 'Datamutaties in plaats van Versiebeheer', status: 'gebouwd', sinds: '2.0.0',
+    auto: [['opslag', /^W-031/], ['api', /^W-031/], ['ui', /^W-031/]],
+    hand: [
+      'Op de testomgeving een kopie van productie terugzetten en controleren dat de eenmalige omzetting slaagt: Datamutaties toont de oude versies met hun nummer, tijd en naam; Nieuwe versie controleren geeft geen onverklaarde verschillen.',
+      'Op productie na de uitrol: de omzetting is gelukt (logboek: versies omgezet naar datamutaties) en de oude tabel kull_versies staat er nog; pas na controle verwijderen (aparte stap, niet in 2.0.0).',
+    ] },
 ];
