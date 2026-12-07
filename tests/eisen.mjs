@@ -127,6 +127,7 @@ export const EISEN = [
       'Op de testomgeving de echte zip van beide rekeningen inlezen (nooit in de repository) en per rekening beoordelen hoe vaak het voorstel klopte.',
       'W-004/V-14: op alle echte bestanden nagaan dat het kenmerk van de bank per rekening uniek is over de tijd (kenmerken tellen, geen namen of bedragen noteren).',
       'Op de testomgeving een dagafschrift inlezen, op een andere computer verder nalopen zonder de zip opnieuw te kiezen.',
+      'W-004/T-01 tot en met T-03 (testbevindingen 07-12-2026): met het fictieve testbestand op de testomgeving nalopen of het scherm zonder uitleg te begrijpen is: lijst plus detail, de hoofdknop volgt het voorstel, de termijn rond de ontvangstdatum klopt met het schema van de lening, op een smal scherm staan lijst en betaling onder elkaar.',
     ] },
   { id: 'W-005', titel: 'Einddatum niet altijd verplicht', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-005/], ['ui', /einddatum/i]] },
   { id: 'W-006', titel: 'Wensformulier', status: 'gebouwd', sinds: '1.2.0', auto: [['api', /wens|status is bijgewerkt|onbekende status/], ['ui', /wens|teller/]] },

@@ -9,7 +9,7 @@ import { controleerOntvangst, ibanStatus } from '../engine/administratie.js';
 import { leesAfschriften } from '../engine/camt.js';
 import {
   beoordeelUpload, openBoekingen, stelVoor, pasBeslissingToe, markeerVerwerkt, registreerAfschriften, isVerwerkt, dagafschriftKlaar, draaiGeenLeningTerug,
-  ingelezenTot, gatenIn, normIban, isTeBeslissen, boekingSleutel, isAfgehandeld, STATUS_TEKST, EERSTE_DATUM,
+  ingelezenTot, gatenIn, normIban, boekingSleutel, STATUS_TEKST, EERSTE_DATUM, termijnRond,
 } from '../engine/inlezen.js';
 
 const euroInvoer = (c) => (c === null || c === undefined ? '' : (c / 100).toFixed(2).replace('.', ','));
@@ -31,48 +31,51 @@ export function ingelezenTotHtml(data) {
 }
 
 let sessieAfgehandeld = 0;
+let gekozen = null; // sleutel van de geopende bijschrijving (T-03: lijst plus detail)
+let laterInSessie = new Set();
+
+const rekNaam = (r) => `${esc(r.geldgever)}, eindigt op ${esc(r.iban.slice(-4))}`;
 
 export async function toon(app, root) {
   if (!app.kanBewerken()) {
-    root.innerHTML = `<p><a href="#/invoer">&larr; Naar invoer</a></p><h1>Afschrift inlezen</h1>
+    root.innerHTML = `<p class="kruimel"><a href="#/invoer">Invoer</a> / Afschrift inlezen</p><h1>Afschrift inlezen</h1>
       <div class="melding info">Afschriften inlezen kan alleen met de rol beheerder of bewerken.</div>${ingelezenTotHtml(app.data)}`;
     return;
   }
-  root.innerHTML = `<p><a href="#/invoer">&larr; Naar invoer</a></p>
-    <h1>Afschrift inlezen</h1>
-    <p class="sub">Lees de camt.053-export van de bank in (een zip met per rekening per dag één dagafschrift). Het afschrift komt één keer in een tijdelijke tabel; daarna kun je op elk moment verder met nalopen, ook op een andere computer. Kuparium stelt per bijschrijving voor; jij beslist per bijschrijving.</p>
+  root.innerHTML = `<p class="kruimel"><a href="#/invoer">Invoer</a> / Afschrift inlezen</p>
+    <div class="inlees-kop">
+      <div>
+        <h1>Afschrift inlezen</h1>
+        <p class="sub">Beoordeel per betaling of hij bij een lening hoort. Elke keuze wordt direct opgeslagen.</p>
+      </div>
+      <label class="knop secundair bestand" id="zip-knop">Afschriften toevoegen (zip van de bank)<input type="file" id="zip" accept=".zip,.xml,application/zip" hidden></label>
+    </div>
     <div id="meldingen"></div>
-    <div class="knoppen tabs" role="tablist">
-      <button type="button" class="knop" data-tab="nalopen" id="tab-nalopen">Nalopen</button>
-      <button type="button" class="knop secundair" data-tab="eerder" id="tab-eerder">Eerder ingelezen</button>
+    ${eigenRekeningen(app.data).length ? '' : '<div class="melding waarschuwing">Er staan nog geen eigen rekeningen onder <a href="#/instellingen">Instellingen</a> (bij Geldgevers). Afschriften van rekeningen die daar niet staan, worden niet ingelezen.</div>'}
+    <div id="upload"></div>
+    <section id="rekeningen" class="rek-kaarten" aria-label="Stand per rekening"></section>
+    <div class="tabbladen" role="tablist">
+      <button type="button" role="tab" class="tabblad" data-tab="nalopen" id="tab-nalopen">Te beoordelen</button>
+      <button type="button" role="tab" class="tabblad" data-tab="eerder" id="tab-eerder">Afgehandeld</button>
     </div>
-    <div id="paneel-nalopen">
-      <section>
-        <h2>Zip kiezen</h2>
-        ${eigenRekeningen(app.data).length ? '' : '<div class="melding waarschuwing">Er staan nog geen eigen rekeningen onder <a href="#/instellingen">Instellingen</a> (bij Geldgevers). Afschriften van rekeningen die daar niet staan, worden niet ingelezen.</div>'}
-        <div class="knoppen"><label class="knop bestand">Zip kiezen<input type="file" id="zip" accept=".zip,.xml,application/zip" hidden></label></div>
-        <div id="upload"></div>
-      </section>
-      <section>
-        <h2>In de tijdelijke tabel</h2>
-        <div id="tijdelijk"><p class="leeg">Laden...</p></div>
-      </section>
-      <section>
-        <h2>Bijschrijvingen nalopen</h2>
-        <div id="teller"></div>
-        <div id="lijst"></div>
-      </section>
+    <div id="paneel-nalopen" role="tabpanel">
+      <div class="lijst-detail">
+        <section class="werklijst" aria-label="Te beoordelen betalingen"><div id="teller"></div><div id="lijst"></div></section>
+        <section class="detail" id="detail" aria-label="Gekozen betaling"></section>
+      </div>
     </div>
-    <div id="paneel-eerder" hidden></div>`;
+    <div id="paneel-eerder" role="tabpanel" hidden></div>
+    <details class="beheer" id="beheer"><summary>Beheer: nog niet verwerkte afschriften</summary><div id="tijdelijk"><p class="leeg">Laden...</p></div></details>`;
 
   const melding = root.querySelector('#meldingen');
   let tijdelijk = [];
+  let tab = 'nalopen';
 
-  const toonTab = (tab) => {
+  const toonTab = (nieuw) => {
+    tab = nieuw;
     root.querySelector('#paneel-nalopen').hidden = tab !== 'nalopen';
     root.querySelector('#paneel-eerder').hidden = tab !== 'eerder';
-    root.querySelector('#tab-nalopen').className = `knop${tab === 'nalopen' ? '' : ' secundair'}`;
-    root.querySelector('#tab-eerder').className = `knop${tab === 'eerder' ? '' : ' secundair'}`;
+    root.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
     if (tab === 'eerder') tekenEerder(app, root.querySelector('#paneel-eerder'));
   };
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => toonTab(b.dataset.tab)));
@@ -90,7 +93,7 @@ export async function toon(app, root) {
       const ok = await app.wijzig((d) => {
         registreerAfschriften(d, nieuw, ctx);
         for (const dag of klaar) markeerVerwerkt(d, dag, ctx);
-      }, `${nieuw.length} dagafschrift${nieuw.length === 1 ? '' : 'en'} ingelezen, ${klaar.length} zonder open bijschrijvingen verwerkt`);
+      }, `${nieuw.length} afschrift${nieuw.length === 1 ? '' : 'en'} ingelezen${klaar.length ? `, ${klaar.length} zonder te beoordelen betalingen meteen verwerkt` : ''}`);
       if (!ok) return;
     }
     const weg = tijdelijk.filter((dag) => app.data.afschriften.some((a) => a.id === dag.code && isVerwerkt(a))).map((d) => d.code);
@@ -111,15 +114,21 @@ export async function toon(app, root) {
   };
 
   const teken = () => {
-    tekenTijdelijk(app, root.querySelector('#tijdelijk'), tijdelijk);
-    tekenLijst(app, root, tijdelijk, async (besluit) => {
+    const open = openBoekingen(app.data, tijdelijk);
+    const afgehandeld = app.data.afschriftboekingen.filter((x) => x.status !== 'later').length;
+    root.querySelector('#tab-nalopen').textContent = `Te beoordelen (${open.length})`;
+    root.querySelector('#tab-eerder').textContent = `Afgehandeld (${afgehandeld})`;
+    tekenRekeningen(app, root.querySelector('#rekeningen'), tijdelijk, open);
+    tekenBeheer(app, root.querySelector('#tijdelijk'), tijdelijk);
+    tekenLijst(app, root, open, async (besluit) => {
       const { dag } = besluit;
       let klaar = false;
       const ok = await app.wijzig((d) => {
         ({ klaar } = pasBeslissingToe(d, { ...besluit, door: app.gebruiker.naam, nu: new Date().toISOString(), nieuwId: () => nieuwId('ontv') }));
       }, besluit.reden);
       if (!ok) return false;
-      if (besluit.actie !== 'later') sessieAfgehandeld += 1;
+      if (besluit.actie === 'later') laterInSessie.add(boekingSleutel(dag, besluit.boeking));
+      else sessieAfgehandeld += 1;
       if (klaar) {
         try { await app.opslag.verwijderAfschriften([dag.code]); } catch { /* volgende keer opnieuw (ruimOp) */ }
         tijdelijk = tijdelijk.filter((x) => x.code !== dag.code);
@@ -128,6 +137,7 @@ export async function toon(app, root) {
       teken();
       return true;
     });
+    if (tab === 'eerder') tekenEerder(app, root.querySelector('#paneel-eerder'));
   };
 
   root.querySelector('#zip').addEventListener('change', async (e) => {
@@ -141,110 +151,211 @@ export async function toon(app, root) {
       const beoordeling = beoordeelUpload(app.data, dagafschriften, tijdelijk);
       const r = beoordeling.opslaan.length ? await app.opslag.slaAfschriftenOp(beoordeling.opslaan) : { opgeslagen: 0, overgeslagen: 0 };
       doel.innerHTML = uploadHtml(beoordeling, [...leesMeldingen, ...beoordeling.meldingen], r, dagafschriften.length);
+      gekozen = null;
       await laadTijdelijk();
+      toonTab('nalopen');
     } catch (fout) {
       doel.innerHTML = meldingen([fout.message]);
     }
   });
 
+  toonTab('nalopen');
   await laadTijdelijk();
 }
 
+const gatTekst = (gaten) => gaten.map((g) => `tussen ${esc(datumKort(g.na))} en ${esc(datumKort(g.voor))}`).join('; ');
+
+/** T-03: uitslag van een upload als korte melding per rekening, alleen tellingen die niet nul zijn. */
 function uploadHtml(b, extra, r, totaal) {
-  const rek = b.perRekening.map((x) => `<tr>
-      <td>${esc(x.geldgever)} (eindigt op ${esc(normIban(x.iban).slice(-4))})</td>
-      <td>${x.dagafschriften ? `${esc(datumKort(x.van))} t/m ${esc(datumKort(x.tot))}` : ''}</td>
-      <td class="getal">${x.dagafschriften}</td><td class="getal">${x.nieuw}</td><td class="getal">${x.afgehandeld}</td><td class="getal">${x.later}</td><td class="getal">${x.voorStart}</td>
-      <td class="getal">${x.alIngelezen + x.alInTabel}</td>
-    </tr>${x.gaten.length ? `<tr><td colspan="8"><div class="melding waarschuwing gat">Er ontbreekt een afschrift: ${x.gaten.map((g) => `tussen ${esc(datumKort(g.na))} en ${esc(datumKort(g.voor))}`).join('; ')}. Het saldo sluit daar niet aan op het vorige afschrift. Je kunt verder, maar "ingelezen tot" komt niet voorbij het gat. Lees de ontbrekende afschriften alsnog in.</div></td></tr>` : ''}`).join('');
-  return `<div class="melding ok">${totaal} dagafschrift${totaal === 1 ? '' : 'en'} gelezen; ${r.opgeslagen} opgeslagen in de tijdelijke tabel${r.overgeslagen ? `, ${r.overgeslagen} stonden er al` : ''}.</div>
-    ${extra.length ? meldingen([], extra) : ''}
-    ${rek ? `<table class="tabel compact" id="upload-overzicht"><thead><tr><th>Rekening</th><th>Periode</th><th class="getal">Dagafschriften</th><th class="getal">Nieuw</th><th class="getal">Al afgehandeld</th><th class="getal">Eerder op later</th><th class="getal">Vóór ${esc(datumKort(EERSTE_DATUM))} (genegeerd)</th><th class="getal">Al eerder ingelezen</th></tr></thead><tbody>${rek}</tbody></table>` : ''}`;
+  const regels = b.perRekening.map((x) => {
+    const delen = [];
+    if (x.dagafschriften) delen.push(`afschriften van ${esc(datumKort(x.van))} t/m ${esc(datumKort(x.tot))}`);
+    delen.push(`${x.nieuw} nieuwe betaling${x.nieuw === 1 ? '' : 'en'} om te beoordelen`);
+    if (x.later) delen.push(`${x.later} eerder op later gezet`);
+    if (x.afgehandeld) delen.push(`${x.afgehandeld} al afgehandeld (overgeslagen)`);
+    if (x.voorStart) delen.push(`${x.voorStart} van vóór ${esc(datumKort(EERSTE_DATUM))} (genegeerd)`);
+    if (x.alIngelezen + x.alInTabel) delen.push(`${x.alIngelezen + x.alInTabel} afschrift${x.alIngelezen + x.alInTabel === 1 ? '' : 'en'} al eerder ingelezen`);
+    const gat = x.gaten.length ? `<div class="melding waarschuwing gat">Er ontbreekt een afschrift: ${gatTekst(x.gaten)}. Je kunt verder, maar "ingelezen tot" komt niet voorbij het gat. Lees de ontbrekende afschriften alsnog in.</div>` : '';
+    return `<li><strong>${esc(x.geldgever)}, eindigt op ${esc(normIban(x.iban).slice(-4))}:</strong> ${delen.join(', ')}.${gat}</li>`;
+  }).join('');
+  return `<div class="melding ok">${totaal} afschrift${totaal === 1 ? '' : 'en'} gelezen, ${r.opgeslagen} bewaard om te beoordelen${r.overgeslagen ? `, ${r.overgeslagen} stonden er al` : ''}.
+    ${regels ? `<ul id="upload-overzicht" class="upload-overzicht">${regels}</ul>` : ''}</div>
+    ${extra.length ? meldingen([], extra) : ''}`;
 }
 
-function tekenTijdelijk(app, el, tijdelijk) {
+/** T-03: per eigen rekening één kaart met ingelezen tot, te beoordelen en de aansluiting. */
+function tekenRekeningen(app, el, tijdelijk, open) {
   const rek = eigenRekeningen(app.data);
-  if (!rek.length && !tijdelijk.length) { el.innerHTML = '<p class="leeg">Nog geen eigen rekeningen ingesteld.</p>'; return; }
-  const rijen = rek.map((r) => {
-    const dagen = tijdelijk.filter((d) => normIban(d.iban) === r.iban);
-    const open = dagen.reduce((som, d) => som + d.boekingen.filter((b) => isTeBeslissen(b) && !isAfgehandeld(app.data, boekingSleutel(d, b))).length, 0);
-    const oudste = dagen.length ? dagen.map((d) => d.datum).sort()[0] : null;
-    const gaten = gatenIn(app.data.afschriften.filter((a) => normIban(a.rekening) === r.iban && a.datum >= EERSTE_DATUM));
+  if (!rek.length) { el.innerHTML = ''; return; }
+  el.innerHTML = rek.map((r) => {
+    const aantal = open.filter((x) => normIban(x.dag.iban) === r.iban).length;
     const tot = ingelezenTot(app.data, r.iban);
-    return `<tr><td>${esc(r.geldgever)} (eindigt op ${esc(r.iban.slice(-4))})</td><td class="getal">${dagen.length}</td><td class="getal">${open}</td>
-      <td>${oudste ? esc(datumKort(oudste)) : ''}</td><td>${tot ? esc(datumKort(tot)) : 'nog niets'}</td></tr>
-      ${gaten.length ? `<tr><td colspan="5"><div class="melding waarschuwing gat">Er ontbreekt een afschrift: ${gaten.map((g) => `tussen ${esc(datumKort(g.na))} en ${esc(datumKort(g.voor))}`).join('; ')}.</div></td></tr>` : ''}`;
+    const eigen = app.data.afschriften.filter((a) => normIban(a.rekening) === r.iban && a.datum >= EERSTE_DATUM);
+    const gaten = gatenIn(eigen);
+    const keten = gaten.length
+      ? `<span class="rek-gat">Er ontbreekt een afschrift: ${gatTekst(gaten)}</span>`
+      : eigen.length ? '<span class="rek-ok">Afschriften sluiten op elkaar aan</span>' : '<span class="klein">Nog geen afschriften ingelezen</span>';
+    return `<div class="rek-kaart"><strong class="rek-naam">${rekNaam(r)}</strong>
+      <span>Ingelezen tot <strong>${tot ? esc(datumKort(tot)) : 'nog niets'}</strong></span>
+      <span>Te beoordelen <strong>${aantal}</strong></span>${keten}</div>`;
   }).join('');
-  el.innerHTML = `<table class="tabel compact"><thead><tr><th>Rekening</th><th class="getal">Dagafschriften</th><th class="getal">Open bijschrijvingen</th><th>Oudste onverwerkte dag</th><th>Ingelezen tot</th></tr></thead><tbody>${rijen}</tbody></table>
-    <p class="hint">De tijdelijke tabel bevat het hele afschrift, ook afschrijvingen. Een dagafschrift verdwijnt eruit zodra al zijn bijschrijvingen beslist zijn. Er is geen automatische termijn: zolang een bijschrijving op later staat, blijft het dagafschrift staan.</p>
-    ${app.gebruiker.rol === 'beheerder' && tijdelijk.length ? '<div class="knoppen"><button type="button" class="knop gevaar" id="leeg-tijdelijk">Tijdelijke tabel leegmaken</button></div>' : ''}`;
+}
+
+/** T-03: bewaarde afschriften (de tijdelijke tabel) onder Beheer, ingeklapt. */
+function tekenBeheer(app, el, tijdelijk) {
+  const rek = eigenRekeningen(app.data);
+  const regels = rek.map((r) => {
+    const dagen = tijdelijk.filter((d) => normIban(d.iban) === r.iban);
+    const oudste = dagen.length ? dagen.map((d) => d.datum).sort()[0] : null;
+    return `<li>${rekNaam(r)}: ${dagen.length} afschrift${dagen.length === 1 ? '' : 'en'}${oudste ? `, oudste ${esc(datumKort(oudste))}` : ''}</li>`;
+  }).join('');
+  el.innerHTML = `<p class="hint">Kuparium bewaart een ingelezen afschrift (het hele afschrift, ook afschrijvingen) tot alle betalingen erop beoordeeld zijn. Daarna verdwijnt het vanzelf. Zolang een betaling op later staat, blijft het afschrift bewaard; er is geen automatische termijn.</p>
+    ${regels ? `<ul class="beheer-lijst">${regels}</ul>` : ''}
+    ${app.gebruiker.rol === 'beheerder' && tijdelijk.length ? '<div class="knoppen"><button type="button" class="knop gevaar" id="leeg-tijdelijk">Bewaarde afschriften verwijderen</button></div>' : ''}`;
   el.querySelector('#leeg-tijdelijk')?.addEventListener('click', async () => {
-    if (!confirm('De tijdelijke tabel leegmaken? Beslissingen die al zijn genomen blijven bewaard; onverwerkte bijschrijvingen komen terug als je de zip opnieuw inleest.')) return;
+    if (!confirm('Alle bewaarde afschriften verwijderen? Beslissingen die al zijn genomen blijven bewaard. Betalingen die nog niet beoordeeld zijn, komen terug als je de zip opnieuw inleest.')) return;
     await app.opslag.leegAfschriften();
     app.toon();
   });
 }
 
-function voorstelTekst(app, v) {
-  const lening = (id) => app.data.leningen.find((l) => l.id === id)?.nummer || '?';
+const CHIP = {
+  al_ingevoerd: ['Al ingevoerd', 'chip-oranje'],
+  lening: [null, 'chip-blauw'],
+  verdeling: ['Voorstel: verdelen', 'chip-blauw'],
+  geen_lening: ['Geen lening (onthouden)', 'chip-grijs'],
+  keuze: ['Zelf kiezen', 'chip-grijs'],
+  onbekend: ['Onbekende IBAN', 'chip-grijs'],
+};
+
+function chipVan(app, v) {
+  const [tekst, klasse] = CHIP[v.soort] || CHIP.onbekend;
+  const nr = v.soort === 'lening' ? app.data.leningen.find((l) => l.id === v.regels[0].lening_id)?.nummer : null;
+  return `<span class="chip ${klasse}">${esc(tekst || `Voorstel ${nr || ''}`)}</span>`;
+}
+
+function tekenLijst(app, root, open, beslis) {
+  const el = root.querySelector('#lijst');
+  const detail = root.querySelector('#detail');
+  const totaal = open.length + sessieAfgehandeld;
+  const pct = totaal ? Math.round((sessieAfgehandeld / totaal) * 100) : 0;
+  root.querySelector('#teller').innerHTML = `<div class="voortgang"><div class="voortgang-tekst"><span>${sessieAfgehandeld} van ${totaal} beoordeeld in deze sessie</span></div>
+    <div class="voortgang-balk" role="progressbar" aria-valuemin="0" aria-valuemax="${totaal}" aria-valuenow="${sessieAfgehandeld}"><div style="width: ${pct}%"></div></div></div>`;
+  if (!open.length) {
+    el.innerHTML = '<p class="leeg werklijst-leeg">Geen betalingen meer te beoordelen.</p>';
+    detail.innerHTML = '<div class="detail-leeg"><strong>Alles beoordeeld</strong><p class="sub">Er staan geen betalingen meer open. Voeg nieuwe afschriften toe als je verder wilt.</p></div>';
+    gekozen = null;
+    return;
+  }
+  let items = open.map((x) => ({ ...x, voorstel: stelVoor(x.boeking, app.data, app.verwerking, x.sleutel) }));
+  if (!items.some((x) => x.sleutel === gekozen)) gekozen = (items.find((x) => !x.eerderLater && !laterInSessie.has(x.sleutel)) || items[0]).sleutel;
+  const rek = eigenRekeningen(app.data);
+  const groepen = [];
+  for (const x of items) {
+    const iban = normIban(x.dag.iban);
+    let g = groepen.find((y) => y.iban === iban);
+    if (!g) { g = { iban, naam: rek.find((r) => r.iban === iban) ? rekNaam(rek.find((r) => r.iban === iban)) : esc(iban), items: [] }; groepen.push(g); }
+    g.items.push(x);
+  }
+  items = groepen.flatMap((g) => g.items); // volgorde van het scherm: per rekening, oudste eerst
+  el.innerHTML = groepen.map((g) => `<div class="groep-kop">${g.naam}</div>${g.items.map((x) => {
+    const b = x.boeking;
+    const later = x.eerderLater || laterInSessie.has(x.sleutel);
+    return `<button type="button" class="werkitem${x.sleutel === gekozen ? ' gekozen' : ''}" data-sleutel="${esc(x.sleutel)}" aria-pressed="${x.sleutel === gekozen}">
+      <span class="werkitem-rij"><span class="klein">${esc(datumKort(b.valutadatum))}</span><strong>${euro(b.bedrag)}</strong></span>
+      <span class="werkitem-naam">${esc(b.naam || 'onbekende betaler')}</span>
+      <span class="werkitem-labels">${chipVan(app, x.voorstel)}${later ? '<span class="chip chip-grijs">op later</span>' : ''}${b.kenmerk ? '' : '<span class="chip chip-grijs">zonder kenmerk</span>'}</span>
+    </button>`;
+  }).join('')}`).join('');
+
+  const open_ = (sleutel) => {
+    gekozen = sleutel;
+    el.querySelectorAll('.werkitem').forEach((k) => { const aan = k.dataset.sleutel === sleutel; k.classList.toggle('gekozen', aan); k.setAttribute('aria-pressed', String(aan)); });
+    const item = items.find((x) => x.sleutel === sleutel);
+    tekenBeslispaneel(app, detail, item, async (besluit) => {
+      const i = items.findIndex((x) => x.sleutel === sleutel);
+      const rest = items.slice(i + 1).concat(items.slice(0, i));
+      const volgende = rest.find((x) => !x.eerderLater && !laterInSessie.has(x.sleutel)) || rest[0];
+      const vorige = gekozen;
+      gekozen = volgende ? volgende.sleutel : null;
+      const ok = await beslis(besluit);
+      if (!ok) gekozen = vorige;
+      return ok;
+    });
+  };
+  el.querySelectorAll('.werkitem').forEach((k) => k.addEventListener('click', () => open_(k.dataset.sleutel)));
+  open_(gekozen);
+}
+
+function voorstelVak(app, v, b) {
   const lener = (id) => app.data.leners.find((l) => l.id === id)?.naam || '';
+  const lening = (id) => app.data.leningen.find((l) => l.id === id)?.nummer || '?';
+  const ontv = app.data.ontvangsten.find((o) => o.id === v.ontvangst_id);
   switch (v.soort) {
-    case 'lening': return `lening ${esc(lening(v.regels[0].lening_id))} van ${esc(lener(v.lener_id))}`;
-    case 'verdeling': return `verdeling: ${v.regels.map((r) => `${esc(lening(r.lening_id))} ${esc(formatEuro(naarCenten(r.bedrag)))}`).join(', ')} (${esc(lener(v.lener_id))})`;
-    case 'al_ingevoerd': return `al ingevoerd (${esc(lener(v.lener_id))})`;
-    case 'geen_lening': return 'geen lening';
-    case 'keuze': return v.lener_id ? `kies de lening (${esc(lener(v.lener_id))})` : 'kies';
-    default: return 'geen voorstel';
+    case 'al_ingevoerd': return ['oranje', 'Voorstel: deze betaling is al ingevoerd', `Er staat al een ontvangst van ${datumKort(ontv?.datum)} met hetzelfde bedrag voor ${lener(v.lener_id)}. Koppel de betaling daaraan, dan ontstaat er geen dubbele ontvangst.`];
+    case 'lening': return ['blauw', `Voorstel: ontvangst op ${lening(v.regels[0].lening_id)} van ${lener(v.lener_id)}`, `Reden: ${v.reden}.`];
+    case 'verdeling': return ['blauw', `Voorstel: verdelen over ${v.regels.map((r) => lening(r.lening_id)).join(' en ')}`, `Reden: ${v.reden}. Controleer de bedragen per lening.`];
+    case 'geen_lening': return ['grijs', 'Voorstel: geen lening', 'Je hebt eerder gekozen om deze IBAN te onthouden als geen lening. Klopt dat nog, kies dan Geen lening.'];
+    case 'keuze': return ['grijs', 'Geen voorstel: kies zelf', `${v.reden[0].toUpperCase()}${v.reden.slice(1)}. Vink de leningen aan en vul per lening het bedrag in.`];
+    default: return ['grijs', 'Geen voorstel: onbekende IBAN', b.iban ? 'Deze IBAN staat bij geen enkele lener. Hoort de betaling bij een lening, kies dan de lener. Anders kies je Geen lening.' : 'Deze betaling heeft geen IBAN. Hoort hij bij een lening, kies dan de lener. Anders kies je Geen lening.'];
   }
 }
 
-function tekenLijst(app, root, tijdelijk, beslis) {
-  const open = openBoekingen(app.data, tijdelijk);
-  const later = open.filter((x) => x.eerderLater).length;
-  root.querySelector('#teller').innerHTML = `<p class="voortgang"><strong>${open.length}</strong> open bijschrijving${open.length === 1 ? '' : 'en'}${later ? `, waarvan ${later} eerder op later gezet` : ''}. Deze sessie afgehandeld: ${sessieAfgehandeld}.</p>`;
-  const el = root.querySelector('#lijst');
-  if (!open.length) { el.innerHTML = '<p class="leeg">Geen open bijschrijvingen. Kies een zip om in te lezen.</p>'; return; }
-  const items = open.map((x) => ({ ...x, voorstel: stelVoor(x.boeking, app.data, app.verwerking, x.sleutel) }));
-  el.innerHTML = `<table class="tabel compact" id="boekingen"><thead><tr><th>Valutadatum</th><th class="getal">Bedrag</th><th>Betaler</th><th>Omschrijving</th><th>Voorstel en reden</th><th></th></tr></thead><tbody>
-    ${items.map((x, i) => `<tr data-i="${i}" class="boeking${x.eerderLater ? ' later' : ''}">
-      <td>${esc(datumKort(x.boeking.valutadatum))}${x.boeking.boekdatum !== x.boeking.valutadatum ? `<br><span class="klein">geboekt ${esc(datumKort(x.boeking.boekdatum))}</span>` : ''}</td>
-      <td class="getal">${euro(x.boeking.bedrag)}</td>
-      <td>${esc(x.boeking.naam)}<br><span class="klein">${esc(x.boeking.iban || 'geen IBAN')}</span></td>
-      <td class="klein">${esc(x.boeking.omschrijving)}</td>
-      <td>${voorstelTekst(app, x.voorstel)}<br><span class="klein reden">${esc(x.voorstel.reden)}</span>${x.eerderLater ? '<br><span class="label waarschuwing">eerder aangeboden, nog niet afgehandeld</span>' : ''}${x.boeking.kenmerk ? '' : '<br><span class="klein">zonder kenmerk van de bank</span>'}</td>
-      <td><button type="button" class="knop klein open-boeking">Beslissen</button></td>
-    </tr><tr class="beslis-rij" hidden><td colspan="6"></td></tr>`).join('')}
-    </tbody></table>`;
-  el.querySelectorAll('.open-boeking').forEach((knop) => knop.addEventListener('click', () => {
-    const tr = knop.closest('tr');
-    const doel = tr.nextElementSibling;
-    el.querySelectorAll('.beslis-rij').forEach((r) => { if (r !== doel) { r.hidden = true; r.firstElementChild.innerHTML = ''; } });
-    doel.hidden = !doel.hidden;
-    if (!doel.hidden) tekenBeslispaneel(app, doel.firstElementChild, items[Number(tr.dataset.i)], beslis);
-  }));
-  // De eerste open bijschrijving staat meteen open.
-  el.querySelector('.open-boeking')?.click();
+/** T-02: termijn rond de valutadatum, met status en zo nodig de eerstvolgende open termijn. */
+function termijnHtml(app, leningId, datum) {
+  const r = termijnRond(app.verwerking, leningId, datum);
+  if (!r) return '<span class="klein">Geen termijn</span>';
+  const t = r.termijn;
+  const status = t.open <= 0 ? '<span class="chip chip-groen">al voldaan</span>'
+    : t.ontvangen > 0 ? `<span class="chip chip-oranje">deels betaald, open ${euro(t.open)}</span>` : '<span class="chip chip-oranje">open</span>';
+  return `Termijn ${esc(datumKort(t.vervaldatum))}: ${euro(t.totaal)}<span class="klein blok">${t.aflossing ? `rente ${euro(t.rente)}, aflossing ${euro(t.aflossing)}` : `alleen rente`}</span>${status}
+    ${r.volgende ? `<span class="klein blok">Eerstvolgende open termijn: ${esc(datumKort(r.volgende.vervaldatum))}, ${euro(r.volgende.open)}</span>` : ''}`;
 }
 
 function tekenBeslispaneel(app, el, item, beslis) {
   const { dag, boeking: b, voorstel: v } = item;
   let regels = (v.regels || []).map((r) => ({ ...r }));
   let bevestigd = false;
+  const rek = eigenRekeningen(app.data).find((r) => r.iban === normIban(dag.iban));
+  const [kleur, titel, uitleg] = voorstelVak(app, v, b);
+  const alIngevoerd = v.soort === 'al_ingevoerd';
+  const ontvDatum = alIngevoerd ? datumKort(app.data.ontvangsten.find((o) => o.id === v.ontvangst_id)?.datum) : '';
+  const formulier = `<div class="ontvangst-formulier">
+      <div class="rij-lener">
+        <label>Lener<select name="lener">${opties([...app.data.leners].sort((x, y) => x.naam.localeCompare(y.naam, 'nl')).map((l) => ({ waarde: l.id, tekst: l.naam })), v.lener_id || '', { leeg: 'Kies een lener' })}</select></label>
+        <label class="vinkje"><input type="checkbox" name="afgelost"> Toon ook afgeloste leningen</label>
+      </div>
+      <div class="leningen-paneel"></div>
+      <div class="iban-paneel"></div>
+    </div>`;
   el.innerHTML = `<div class="beslispaneel">
-    <div class="meldingen-paneel"></div>
-    <div class="rij3">
-      <label>Lener<select name="lener">${opties([...app.data.leners].sort((x, y) => x.naam.localeCompare(y.naam, 'nl')).map((l) => ({ waarde: l.id, tekst: l.naam })), v.lener_id || '', { leeg: 'Kies lener' })}</select></label>
-      <label class="vinkje"><input type="checkbox" name="afgelost"> ook afgeloste leningen</label>
-      <p class="klein">Datum ${esc(datumKort(b.valutadatum))}, bedrag ${euro(b.bedrag)} en IBAN komen van de bank en zijn niet te wijzigen.</p>
+    <div class="detail-kop">
+      <div class="detail-titel"><span class="bedrag-groot">${euro(b.bedrag)}</span> <span class="van">van ${esc(b.naam || 'onbekende betaler')}</span></div>
+      <span class="klein">Gegevens van de bank, niet te wijzigen</span>
     </div>
-    <div class="leningen-paneel"></div>
-    <div class="iban-paneel"></div>
-    <div class="knoppen">
-      <button type="button" class="knop" data-actie="bevestigen">Bevestigen</button>
-      ${v.soort === 'al_ingevoerd' ? `<button type="button" class="knop secundair" data-actie="koppelen">Is dezelfde als de ontvangst van ${esc(datumKort(app.data.ontvangsten.find((o) => o.id === v.ontvangst_id)?.datum))}</button>` : ''}
-      <button type="button" class="knop secundair" data-actie="geen_lening">Geen lening</button>
-      <label class="vinkje klein"><input type="checkbox" name="onthoud" ${v.soort === 'geen_lening' ? 'checked' : ''} ${b.iban ? '' : 'disabled'}> deze IBAN onthouden als geen lening</label>
-      <button type="button" class="knop secundair" data-actie="later">Later</button>
+    <dl class="bankgegevens">
+      <div><dt>Ontvangstdatum</dt><dd>${esc(datumKort(b.valutadatum))}${b.boekdatum && b.boekdatum !== b.valutadatum ? ` <span class="klein">(geboekt op ${esc(datumKort(b.boekdatum))})</span>` : ''}</dd></div>
+      <div><dt>Op rekening</dt><dd>${rek ? rekNaam(rek) : esc(dag.iban)}</dd></div>
+      <div><dt>IBAN betaler</dt><dd>${esc(b.iban || 'geen')}</dd></div>
+      <div><dt>Omschrijving</dt><dd>${esc(b.omschrijving || '')}</dd></div>
+    </dl>
+    <div class="detail-inhoud">
+      <div class="voorstel voorstel-${kleur}"><strong>${esc(titel)}</strong><span>${esc(uitleg)}</span></div>
+      <div class="meldingen-paneel"></div>
+      ${alIngevoerd ? `<details class="toch-nieuw"><summary>Toch als aparte ontvangst verwerken? Toon het formulier</summary><p class="hint">Doe dit alleen als de lener echt twee keer heeft betaald.</p>${formulier}</details>` : formulier}
+      <p class="hint">Kies wat er met deze betaling moet gebeuren. Je keuze wordt direct opgeslagen en de volgende betaling gaat open.</p>
+    </div>
+    <div class="actiebalk">
+      <div class="actie-groep">
+        ${alIngevoerd
+          ? `<button type="button" class="knop" data-actie="koppelen">Koppelen aan ontvangst van ${esc(ontvDatum)}</button><button type="button" class="knop secundair" data-actie="bevestigen">Toch een nieuwe ontvangst maken</button>`
+          : `<button type="button" class="knop${v.soort === 'geen_lening' ? ' secundair' : ''}" data-actie="bevestigen">Ontvangst opslaan</button>`}
+      </div>
+      <div class="actie-groep geen-lening">
+        <button type="button" class="knop ${v.soort === 'geen_lening' ? '' : 'neutraal'}" data-actie="geen_lening">Geen lening</button>
+        <label class="vinkje klein"><input type="checkbox" name="onthoud" ${v.soort === 'geen_lening' ? 'checked' : ''} ${b.iban ? '' : 'disabled'}> IBAN onthouden als geen lening</label>
+      </div>
+      <button type="button" class="link later" data-actie="later">Later beslissen</button>
     </div>
   </div>`;
   const mel = el.querySelector('.meldingen-paneel');
@@ -256,30 +367,35 @@ function tekenBeslispaneel(app, el, item, beslis) {
       .sort((x, y) => x.nummer.localeCompare(y.nummer, 'nl', { numeric: true }));
     const doel = el.querySelector('.leningen-paneel');
     if (!lenerId) { doel.innerHTML = ''; return; }
-    if (!lijst.length) { doel.innerHTML = '<div class="melding waarschuwing">Deze lener heeft geen lopende lening. Zet het vinkje "ook afgeloste leningen" aan als de betaling bij een afgeloste lening hoort.</div>'; return; }
+    if (!lijst.length) { doel.innerHTML = '<div class="melding waarschuwing">Deze lener heeft geen lopende lening. Zet het vinkje "Toon ook afgeloste leningen" aan als de betaling bij een afgeloste lening hoort.</div>'; return; }
     if (lijst.length === 1 && !regels.length) regels = [{ lening_id: lijst[0].id, bedrag: b.bedrag / 100 }];
-    doel.innerHTML = `<table class="tabel compact regels"><thead><tr><th>Lening</th><th class="getal">Bedrag (€)</th><th>Bij te veel betaald</th></tr></thead><tbody>
+    doel.innerHTML = `<div class="tabel-schuif"><table class="tabel compact regels"><thead><tr><th>Lening</th><th>Termijn rond deze datum</th><th class="getal">Bedrag naar deze lening (€)</th></tr></thead><tbody>
       ${lijst.map((l) => {
         const r = regels.find((x) => x.lening_id === l.id);
-        return `<tr data-lening="${esc(l.id)}"><td><label class="vinkje"><input type="checkbox" class="kies" ${r ? 'checked' : ''}> ${esc(l.nummer)} <span class="klein">${esc(TEKST.aflossingsvorm[l.aflossingsvorm] || '')}${(l.status || 'lopend') !== 'lopend' ? ` (${esc(l.status)})` : ''}</span></label></td>
-          <td class="getal"><input class="regel-bedrag smal" inputmode="decimal" value="${r ? esc(euroInvoer(naarCenten(r.bedrag))) : ''}"></td>
-          <td><select class="keuze">${opties(Object.entries(TEKST.keuze).map(([waarde, tekst]) => ({ waarde, tekst })), r?.keuze || '')}</select></td></tr>`;
-      }).join('')}</tbody></table>`;
+        return `<tr data-lening="${esc(l.id)}"><td><label class="vinkje"><input type="checkbox" class="kies" ${r ? 'checked' : ''}> <span><strong>${esc(l.nummer)}</strong><span class="klein blok">${esc(TEKST.aflossingsvorm[l.aflossingsvorm] || '')}${(l.status || 'lopend') !== 'lopend' ? ` (${esc(l.status)})` : ''}</span></span></label></td>
+          <td class="termijn-rond">${termijnHtml(app, l.id, b.valutadatum)}</td>
+          <td class="getal"><input class="regel-bedrag smal" inputmode="decimal" aria-label="Bedrag naar ${esc(l.nummer)}" value="${r ? esc(euroInvoer(naarCenten(r.bedrag))) : ''}"></td></tr>`;
+      }).join('')}</tbody></table></div>
+      <details class="meer-opties"><summary>Meer opties: wat te doen bij te veel betaald</summary>
+        ${lijst.map((l) => `<label class="keuze-regel" data-lening="${esc(l.id)}">Bij te veel betaald op ${esc(l.nummer)}<select class="keuze">${opties(Object.entries(TEKST.keuze).map(([waarde, tekst]) => ({ waarde, tekst })), regels.find((x) => x.lening_id === l.id)?.keuze || '')}</select></label>`).join('')}
+      </details>`;
   };
   const tekenIban = () => {
     const st = ibanStatus(b.iban, lenerSel.value, app.data.leners);
     const doel = el.querySelector('.iban-paneel');
+    const naam = app.data.leners.find((l) => l.id === lenerSel.value)?.naam || 'deze lener';
     if (st.soort === 'nieuw' && lenerSel.value) {
-      doel.innerHTML = `<fieldset class="melding info iban-vraag"><legend>IBAN toevoegen aan deze lener?</legend>
-        <label class="inline"><input type="radio" name="iban_toevoegen" value="ja"> Toevoegen</label>
-        <label class="inline"><input type="radio" name="iban_toevoegen" value="nee"> Niet toevoegen</label></fieldset>`;
+      doel.innerHTML = `<fieldset class="melding info iban-vraag"><legend>Deze IBAN staat nog niet bij ${esc(naam)}. Toevoegen?</legend>
+        <label class="inline"><input type="radio" name="iban_toevoegen" value="ja"> Ja, toevoegen aan de lener</label>
+        <label class="inline"><input type="radio" name="iban_toevoegen" value="nee"> Nee, alleen deze betaling</label></fieldset>`;
     } else if (st.soort === 'andere') {
       doel.innerHTML = `<div class="melding waarschuwing">Let op: deze IBAN staat bij een andere lener: <strong>${esc(st.lener.naam)}</strong>.</div>`;
     } else doel.innerHTML = '';
   };
   const leesRegels = () => [...el.querySelectorAll('tr[data-lening]')].filter((tr) => tr.querySelector('.kies').checked).map((tr) => {
     const r = { lening_id: tr.dataset.lening, bedrag: leesGetal(tr.querySelector('.regel-bedrag').value) };
-    if (tr.querySelector('.keuze').value) r.keuze = tr.querySelector('.keuze').value;
+    const keuze = el.querySelector(`.keuze-regel[data-lening="${tr.dataset.lening}"] .keuze`)?.value;
+    if (keuze) r.keuze = keuze;
     return r;
   });
   lenerSel.addEventListener('change', () => { regels = []; tekenLeningen(); tekenIban(); bevestigd = false; });
@@ -299,7 +415,9 @@ function tekenBeslispaneel(app, el, item, beslis) {
       await beslis({ ...basis, ontvangst_id: v.ontvangst_id, reden: 'Bijschrijving uit afschrift gekoppeld aan een ingevoerde ontvangst' });
       return;
     }
-    // Bevestigen: ontvangst maken.
+    // Ontvangst opslaan. Bij "al ingevoerd" eerst het formulier tonen.
+    const toch = el.querySelector('.toch-nieuw');
+    if (toch && !toch.open) { toch.open = true; mel.innerHTML = meldingen([], ['Controleer lener en lening in het formulier en klik nogmaals op "Toch een nieuwe ontvangst maken".']); return; }
     const lenerId = lenerSel.value;
     let nieuweRegels = leesRegels();
     const fouten = [];
@@ -307,7 +425,7 @@ function tekenBeslispaneel(app, el, item, beslis) {
     if (!nieuweRegels.length) fouten.push('Kies minstens één lening.');
     if (nieuweRegels.length === 1 && (nieuweRegels[0].bedrag === null || Number.isNaN(nieuweRegels[0].bedrag))) nieuweRegels[0].bedrag = b.bedrag / 100;
     if (nieuweRegels.some((r) => r.bedrag === null || Number.isNaN(r.bedrag))) fouten.push('Vul bij elke gekozen lening een geldig bedrag in.');
-    else if (nieuweRegels.length && nieuweRegels.reduce((s, r) => s + naarCenten(r.bedrag), 0) !== b.bedrag) fouten.push(`De verdeling telt niet op tot het bedrag van de bijschrijving (${formatEuro(b.bedrag)}).`);
+    else if (nieuweRegels.length && nieuweRegels.reduce((s, r) => s + naarCenten(r.bedrag), 0) !== b.bedrag) fouten.push(`De bedragen per lening tellen niet op tot het bedrag van de betaling (${formatEuro(b.bedrag)}).`);
     const st = ibanStatus(b.iban, lenerId, app.data.leners);
     const keuze = el.querySelector('[name=iban_toevoegen]:checked')?.value || null;
     if (st.soort === 'nieuw' && lenerId && !keuze) fouten.push('Kies of de IBAN aan de lener moet worden toegevoegd.');
@@ -317,7 +435,7 @@ function tekenBeslispaneel(app, el, item, beslis) {
       const c = controleerOntvangst(kandidaat, app.data, app.peildatum);
       fouten.push(...c.fouten);
       if (!c.fouten.length && c.waarschuwingen.length && !bevestigd) {
-        mel.innerHTML = `${meldingen([], c.waarschuwingen)}<div class="melding waarschuwing"><strong>Controleer de waarschuwing.</strong> Klopt het toch? Klik dan nogmaals op Bevestigen.</div>`;
+        mel.innerHTML = `${meldingen([], c.waarschuwingen)}<div class="melding waarschuwing"><strong>Controleer de waarschuwing.</strong> Klopt het toch? Klik dan nogmaals op "${esc(knop.textContent.trim())}".</div>`;
         bevestigd = true;
         return;
       }

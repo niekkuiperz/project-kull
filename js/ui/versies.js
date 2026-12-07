@@ -16,7 +16,7 @@ export const VERSIES = [
   {
     versie: '2.0.0', datum: '',
     functioneel: [
-      'Afschrift inlezen (onder Invoer): lees de camt.053-export van de bank in. Het afschrift komt één keer in een tijdelijke tabel, zodat je later verder kunt, ook op een andere computer. Per bijschrijving stelt de app een lener en lening voor, met de reden; jij beslist per bijschrijving: bevestigen, koppelen aan een al ingevoerde ontvangst, geen lening of later. Elke beslissing wordt meteen apart opgeslagen.',
+      'Afschrift inlezen (onder Invoer): lees de camt.053-export van de bank in. Kuparium bewaart het afschrift tot alle betalingen erop beoordeeld zijn, zodat je later verder kunt, ook op een andere computer. Links de te beoordelen betalingen per rekening, rechts de gekozen betaling met het voorstel en de reden, en per lening de termijn rond de ontvangstdatum. Jij beslist per betaling: koppelen aan een al ingevoerde ontvangst, ontvangst opslaan, geen lening of later beslissen. Elke beslissing wordt meteen apart opgeslagen.',
       'Per eigen rekening zie je tot welke datum het afschrift is ingelezen. Ontbreekt er een afschrift, dan krijg je een waarschuwing. Eerder afgehandelde bijschrijvingen worden niet opnieuw aangeboden.',
       'Van een ontvangst uit een afschrift zijn datum, bedrag en IBAN niet te wijzigen. Verwijder je zo\'n ontvangst, dan wordt de bijschrijving niet opnieuw aangeboden.',
       'Onder Instellingen: eigen rekeningen per geldgever en een lijst met IBAN\'s die je als geen lening hebt onthouden.',

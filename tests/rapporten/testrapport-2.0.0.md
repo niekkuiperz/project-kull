@@ -1,19 +1,19 @@
 # Testrapport Kuparium 2.0.0
 
-Gedraaid op 2026-12-07 12:58 UTC, commit 423a286, testplan voor versie 2.0.0.
+Gedraaid op 2026-12-07 14:02 UTC, commit 0eec1dc, testplan voor versie 2.0.0.
 
 **Uitslag: GESLAAGD**
 
 | Suite | Geslaagd | Totaal |
 |---|---|---|
-| Rekenkern | 80 | 80 |
+| Rekenkern | 81 | 81 |
 | Datamutaties (W-031) | 23 | 23 |
 | API | 111 | 111 |
 | Aanvalstests (lokaal) | 46 | 46 |
 | Sessie (W-025) | 5 | 5 |
 | Rechten per rol (API en schermen) | 73 | 73 |
-| Schermen (proefmodus) | 83 | 83 |
-| **Samen** | **421** | **421** |
+| Schermen (proefmodus) | 88 | 88 |
+| **Samen** | **427** | **427** |
 
 ## Per eis
 
@@ -57,9 +57,9 @@ Gedraaid op 2026-12-07 12:58 UTC, commit 423a286, testplan voor versie 2.0.0.
 | W-001 | Extra aflossing verlaagt de rente bij elke vorm | gebouwd | 5 van 5 | geslaagd |
 | W-002 | Gedeeltelijke kwijtschelding of schenking | gebouwd | 5 van 5 | geslaagd |
 | W-003 | Testknoppen alleen in proefmodus en testomgeving | gebouwd | 1 van 1 | geslaagd |
-| W-004 | Afschrift inlezen (camt.053) | gebouwd | 54 van 54 | geslaagd |
+| W-004 | Afschrift inlezen (camt.053) | gebouwd | 60 van 60 | geslaagd |
 | W-005 | Einddatum niet altijd verplicht | gebouwd | 6 van 6 | geslaagd |
-| W-006 | Wensformulier | gebouwd | 19 van 19 | geslaagd |
+| W-006 | Wensformulier | gebouwd | 18 van 18 | geslaagd |
 | W-007 | E-mail bij verdacht inloggen | gepland |  | gepland |
 | W-008 | Altijd minstens één beheerder | gebouwd | 2 van 2 | geslaagd |
 | W-009 | Goed bruikbaar op een telefoon | gepland |  | gepland |
@@ -108,6 +108,7 @@ Vink af in de testomgeving voordat de versie naar productie gaat.
 - [ ] W-004: Op de testomgeving de echte zip van beide rekeningen inlezen (nooit in de repository) en per rekening beoordelen hoe vaak het voorstel klopte.
 - [ ] W-004: W-004/V-14: op alle echte bestanden nagaan dat het kenmerk van de bank per rekening uniek is over de tijd (kenmerken tellen, geen namen of bedragen noteren).
 - [ ] W-004: Op de testomgeving een dagafschrift inlezen, op een andere computer verder nalopen zonder de zip opnieuw te kiezen.
+- [ ] W-004: W-004/T-01 tot en met T-03 (testbevindingen 07-12-2026): met het fictieve testbestand op de testomgeving nalopen of het scherm zonder uitleg te begrijpen is: lijst plus detail, de hoofdknop volgt het voorstel, de termijn rond de ontvangstdatum klopt met het schema van de lening, op een smal scherm staan lijst en betaling onder elkaar.
 - [ ] W-011: Testomgeving: oranje balk, versie van de nieuwe app rechtsboven, inloggen met een eigen testaccount.
 - [ ] W-011: Back-up van productie terugzetten in de test en tests/acceptatie/vergelijk_omgevingen.js in beide omgevingen draaien: alle controlegetallen gelijk, behalve waar de Versiegeschiedenis een verschil verklaart.
 - [ ] W-011: Direct na de vergelijking de testomgeving opnieuw laden met de fictieve testgegevens (Instellingen, Alles leegmaken, dan Fictieve testgegevens laden) en nagaan dat er geen echte leners of leningen meer staan. Alle andere controles met de hand gebeuren daarna op de fictieve testgegevens. Let op: de teruggezette kopie blijft in de datamutaties van de testdatabase staan; zie README, Opruimen.

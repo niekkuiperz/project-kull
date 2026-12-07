@@ -116,6 +116,22 @@ export function verwachtBedrag(verwerking, leningId, rond) {
   return t ? t.open : null;
 }
 
+/**
+ * W-004/T-02: de termijn van een lening die het dichtst bij een datum valt
+ * (bij gelijke afstand de eerdere), en als die al voldaan is de eerstvolgende
+ * open termijn. Geeft null als de lening geen termijnen heeft. Alleen om te
+ * tonen; rekent niets anders dan de rekenkern al deed.
+ */
+export function termijnRond(verwerking, leningId, datum) {
+  const r = verwerking?.resultaten?.get(leningId);
+  const termijnen = (r?.termijnen || []).filter((x) => x.status !== 'vervallen');
+  if (!termijnen.length) return null;
+  const termijn = [...termijnen].sort((a, b) => dagenTussen(a.vervaldatum, datum) - dagenTussen(b.vervaldatum, datum)
+    || (a.vervaldatum < b.vervaldatum ? -1 : 1))[0];
+  const volgende = termijn.open > 0 ? null : termijnen.find((x) => x.vervaldatum > termijn.vervaldatum && x.open > 0) || null;
+  return { termijn, volgende };
+}
+
 function nummerInTekst(nummer, tekst) {
   const n = String(nummer || '').toLowerCase();
   if (!n) return false;

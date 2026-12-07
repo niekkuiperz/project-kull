@@ -5,7 +5,7 @@ import { maakDagafschrift, maakZip } from './camt_maker.mjs';
 import { leesAfschriften, leesXml, AfschriftFout } from '../js/engine/camt.js';
 import {
   beoordeelUpload, openBoekingen, stelVoor, pasBeslissingToe, dagafschriftKlaar, ingelezenTot, gatenIn, boekingSleutel,
-  draaiGeenLeningTerug, markeerOntvangstVerwijderd, ruimGeenLeningOp, isTeBeslissen, markeerVerwerkt, registreerAfschriften,
+  draaiGeenLeningTerug, markeerOntvangstVerwijderd, ruimGeenLeningOp, isTeBeslissen, markeerVerwerkt, registreerAfschriften, termijnRond,
 } from '../js/engine/inlezen.js';
 import { verwerkAlles, legeAdministratie } from '../js/engine/administratie.js';
 
@@ -293,4 +293,25 @@ test('W-004: ingelezen tot schuift niet voorbij een ingelezen dagafschrift met o
   assert.equal(ingelezenTot(d, PRIVE), null);
   pasBeslissingToe(d, ctx({ dag: da, boeking: da.boekingen[0], actie: 'geen_lening' }));
   assert.equal(ingelezenTot(d, PRIVE), '2026-11-03');
+});
+
+test('W-004/T-02: termijn rond de ontvangstdatum, met de eerstvolgende open termijn als hij al voldaan is', () => {
+  // L-901: aflossingsvrij, 6% over 100.000,00: elke maand 500,00 rente, vervaldatum de laatste dag van de maand (eerste 31-01-2026).
+  const d = basisData();
+  let r = termijnRond(verw(d), 'l1', '2026-03-02');
+  assert.equal(r.termijn.vervaldatum, '2026-02-28');
+  assert.equal(r.termijn.totaal, 50000);
+  assert.equal(r.termijn.rente, 50000);
+  assert.equal(r.termijn.open, 50000);
+  assert.equal(r.volgende, null, 'open termijn: geen eerstvolgende nodig');
+  // Januari en februari met de hand betaald (een betaling gaat naar de oudste open termijn): termijn rond 02-03 is voldaan, eerstvolgende open termijn is maart.
+  d.ontvangsten = ['2026-01-31', '2026-02-28'].map((datum, i) => ({ id: `t${i}`, datum, bedrag: 500, lener_id: 'pa', tegenrekening: IBAN_A, regels: [{ lening_id: 'l1', bedrag: 500 }] }));
+  r = termijnRond(verw(d), 'l1', '2026-03-02');
+  assert.equal(r.termijn.vervaldatum, '2026-02-28');
+  assert.equal(r.termijn.open, 0);
+  assert.equal(r.volgende.vervaldatum, '2026-03-31');
+  assert.equal(r.volgende.open, 50000);
+  // 14-02 ligt even ver van 31-01 als van 28-02: dan de eerdere. Een onbekende lening geeft null.
+  assert.equal(termijnRond(verw(d), 'l1', '2026-02-14').termijn.vervaldatum, '2026-01-31');
+  assert.equal(termijnRond(verw(d), 'bestaat-niet', '2026-03-02'), null);
 });
