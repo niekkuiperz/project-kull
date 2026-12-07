@@ -14,7 +14,7 @@ import { VERSIE } from '../versie.js';
 
 export const VERSIES = [
   {
-    versie: '2.0.0', datum: '',
+    versie: '2.0.0', datum: '2026-12-07',
     functioneel: [
       'Afschrift inlezen (onder Invoer): lees de camt.053-export van de bank in. Kuparium bewaart het afschrift tot alle betalingen erop beoordeeld zijn, zodat je later verder kunt, ook op een andere computer. Links de te beoordelen betalingen per rekening, rechts de gekozen betaling met het voorstel en de reden, en per lening de termijn rond de ontvangstdatum. Jij beslist per betaling: koppelen aan een al ingevoerde ontvangst, ontvangst opslaan, geen lening of later beslissen. Elke beslissing wordt meteen apart opgeslagen.',
       'Per eigen rekening zie je tot welke datum het afschrift is ingelezen. Ontbreekt er een afschrift, dan krijg je een waarschuwing. Eerder afgehandelde bijschrijvingen worden niet opnieuw aangeboden.',
