@@ -108,8 +108,9 @@ Per nieuwe versie:
 1. **Productie:** download een back-up (Instellingen). Sinds 1.5.0 bevat die ook de kerncijfers per lening zoals de huidige versie ze berekent.
 2. **Test:** zet de nieuwe versie neer en zet de back-up terug (Instellingen, Back-up terugzetten).
 3. **Verschillenoverzicht:** kies in de test onder Instellingen, *Nieuwe versie controleren*, dezelfde back-up. De nieuwe versie rekent de gegevens opnieuw door op de peildatum van de back-up en toont per lening saldo, achterstand, rente, aflossing en de volgende termijn, oud naast nieuw. Elk verschil moet verklaard zijn (uit de wijzigingen in de Versiegeschiedenis). Dit kan ook in de proefmodus, zonder server: de back-up wordt alleen in de browser gelezen.
-4. **Handmatig testen** in de test, daarna akkoord, dan uitrollen naar productie zoals gewoonlijk (back-up in Plesk, zip, controleren).
-5. **Opruimen:** klik na de uitrol in de test op *Alles leegmaken* (Instellingen; die knop bestaat alleen in de proefmodus en de testomgeving, nooit op productie), zodat echte gegevens niet langer dan nodig op twee plekken staan. Let op: eerdere versies blijven in Versiebeheer van de testdatabase staan. Wil je ook die weg, leeg dan in phpMyAdmin van de **testdatabase** de tabel `kull_versies`; controleer twee keer dat je in de testdatabase zit.
+4. **Testgegevens terug:** klik direct na het verschillenoverzicht in de test op *Alles leegmaken* en daarna op *Fictieve testgegevens laden* (Instellingen; die knoppen bestaan alleen in de proefmodus en de testomgeving, nooit op productie). Controleer dat er geen echte leners of leningen meer staan. Zo staan echte gegevens niet langer dan nodig op twee plekken, en gebeurt al het handmatige testen op fictieve gegevens.
+5. **Handmatig testen** in de test op de fictieve testgegevens, daarna akkoord, dan uitrollen naar productie zoals gewoonlijk (back-up in Plesk, zip, controleren).
+6. **Opruimen:** de teruggezette kopie van productie blijft in Versiebeheer van de testdatabase staan, ook na *Alles leegmaken*. Wil je ook die weg, leeg dan in phpMyAdmin van de **testdatabase** de tabel `kull_versies` en laad daarna opnieuw de fictieve testgegevens; controleer twee keer dat je in de testdatabase zit.
 
 ## Openbare repository: wat er nooit in mag
 

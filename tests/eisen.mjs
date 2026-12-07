@@ -134,6 +134,7 @@ export const EISEN = [
     hand: [
       'Testomgeving: oranje balk, versie van de nieuwe app rechtsboven, inloggen met een eigen testaccount.',
       'Back-up van productie terugzetten in de test en tests/acceptatie/vergelijk_omgevingen.js in beide omgevingen draaien: alle controlegetallen gelijk, behalve waar de Versiegeschiedenis een verschil verklaart.',
+      'Direct na de vergelijking de testomgeving opnieuw laden met de fictieve testgegevens (Instellingen, Alles leegmaken, dan Fictieve testgegevens laden) en nagaan dat er geen echte leners of leningen meer staan. Alle andere controles met de hand gebeuren daarna op de fictieve testgegevens. Let op: de teruggezette kopie blijft in Versiebeheer van de testdatabase staan; zie README, Opruimen.',
     ] },
   { id: 'W-012', titel: 'AVG, cookies en bewaartermijnen', status: 'gepland', auto: [] },
   { id: 'W-013', titel: 'Termijnen standaard aan het einde van de maand', status: 'gebouwd', sinds: '1.1.0', auto: [['engine', /^W-013/], ['ui', /eerste vervaldatum/]] },
