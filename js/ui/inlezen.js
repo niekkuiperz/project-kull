@@ -257,6 +257,10 @@ function tekenLijst(app, root, open, beslis) {
     if (!g) { g = { iban, naam: rek.find((r) => r.iban === iban) ? rekNaam(rek.find((r) => r.iban === iban)) : esc(iban), items: [] }; groepen.push(g); }
     g.items.push(x);
   }
+  // T-06: vaste volgorde van de rekeningen (zoals onder Instellingen), niet die van de oudste
+  // betaling; anders wisselen de groepen van plaats na een keuze.
+  const plek = (iban) => { const i = rek.findIndex((r) => r.iban === iban); return i < 0 ? rek.length : i; };
+  groepen.sort((a, b) => plek(a.iban) - plek(b.iban));
   items = groepen.flatMap((g) => g.items); // volgorde van het scherm: per rekening, oudste eerst
   el.innerHTML = groepen.map((g) => `<div class="groep-kop">${g.naam}</div>${g.items.map((x) => {
     const b = x.boeking;
@@ -273,9 +277,9 @@ function tekenLijst(app, root, open, beslis) {
     el.querySelectorAll('.werkitem').forEach((k) => { const aan = k.dataset.sleutel === sleutel; k.classList.toggle('gekozen', aan); k.setAttribute('aria-pressed', String(aan)); });
     const item = items.find((x) => x.sleutel === sleutel);
     tekenBeslispaneel(app, detail, item, async (besluit) => {
-      const i = items.findIndex((x) => x.sleutel === sleutel);
-      const rest = items.slice(i + 1).concat(items.slice(0, i));
-      const volgende = rest.find((x) => !x.eerderLater && !laterInSessie.has(x.sleutel)) || rest[0];
+      // T-06: daarna de bovenste betaling in de lijst die niet op later staat (anders de bovenste).
+      const rest = items.filter((x) => x.sleutel !== sleutel);
+      const volgende = rest.find((x) => !x.eerderLater && !laterInSessie.has(x.sleutel) && !(besluit.actie === 'later' && x.sleutel === sleutel)) || rest[0];
       const vorige = gekozen;
       gekozen = volgende ? volgende.sleutel : null;
       const ok = await beslis(besluit);

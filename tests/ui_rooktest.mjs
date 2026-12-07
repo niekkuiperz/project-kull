@@ -349,16 +349,20 @@ check('W-004: voorstel met reden zichtbaar', /leningnummer L-003 in de omschrijv
 check('W-004: dagafschrift zonder bijschrijvingen is direct verwerkt en uit de tijdelijke tabel', await js(`JSON.parse(localStorage.getItem('leningadministratie.afschriften')).map((x) => x.code).join() === 'UI-P-1102'`));
 await foto('11-inlezen');
 const klik = async (actie) => { await js(`document.querySelector('#detail [data-actie=${actie}]').click()`); await wacht(700); };
+// T-06: eerst de tweede betaling (al ingevoerd) kiezen en koppelen; daarna gaat de bovenste open.
+const aantalOntv = (await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data`)).ontvangsten.length;
+await js(`document.querySelectorAll('#lijst .werkitem')[1].click()`);
+await wacht(200);
+t = await js('document.getElementById("detail").innerText');
+check('W-004/T-01: bij al ingevoerd is Koppelen de hoofdknop, het formulier ingeklapt', await js(`(() => { const k = document.querySelector('#detail [data-actie=koppelen]'); const b = document.querySelector('#detail [data-actie=bevestigen]'); const d = document.querySelector('#detail .toch-nieuw'); return !!k && !k.classList.contains('secundair') && /Koppelen aan ontvangst van 01-11-2026/.test(k.textContent) && b.classList.contains('secundair') && /Toch een nieuwe ontvangst maken/.test(b.textContent) && d && !d.open; })()`), t.slice(0, 500));
+await klik('koppelen');
+const naKoppelen = await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data`);
+check('W-004/V-03: koppelen maakt geen tweede ontvangst', naKoppelen.ontvangsten.length === aantalOntv && !!naKoppelen.afschriftboekingen.find((x) => x.id === PRIVE + '|UI-K4')?.ontvangst_id);
+check('W-004/T-06: na een keuze gaat de bovenste betaling in de lijst open', await js(`(() => { const eerste = document.querySelector('#lijst .werkitem'); return eerste.classList.contains('gekozen'); })()`) && /rente november L-003/.test(await js('document.getElementById("detail").innerText')));
 await klik('bevestigen');
 const opgeslagen = await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data`);
 const ontv = opgeslagen.ontvangsten.find((o) => o.afschrift_kenmerk === PRIVE + '|UI-K1');
 check('W-004: bevestigen maakt één ontvangst met de valutadatum en bron afschrift', ontv && ontv.datum === '2026-11-01' && ontv.bron === 'afschrift' && ontv.regels[0].lening_id === 'n3' && ontv.bedrag === 500, JSON.stringify(ontv));
-t = await js('document.getElementById("detail").innerText');
-check('W-004/T-01: na een keuze gaat de volgende betaling open; bij al ingevoerd is Koppelen de hoofdknop', await js(`(() => { const k = document.querySelector('#detail [data-actie=koppelen]'); const b = document.querySelector('#detail [data-actie=bevestigen]'); const d = document.querySelector('#detail .toch-nieuw'); return !!k && !k.classList.contains('secundair') && /Koppelen aan ontvangst van 01-11-2026/.test(k.textContent) && b.classList.contains('secundair') && /Toch een nieuwe ontvangst maken/.test(b.textContent) && d && !d.open; })()`), t.slice(0, 500));
-const aantalOntv = opgeslagen.ontvangsten.length;
-await klik('koppelen');
-const naKoppelen = await js(`JSON.parse(localStorage.getItem('leningadministratie.v1')).data`);
-check('W-004/V-03: koppelen maakt geen tweede ontvangst', naKoppelen.ontvangsten.length === aantalOntv && !!naKoppelen.afschriftboekingen.find((x) => x.id === PRIVE + '|UI-K4')?.ontvangst_id);
 // T-05: een lener met alleen een afgeloste lening: die staat er pas met het vinkje bij, en verdwijnt weer zonder.
 await js(`(() => { const s = document.querySelector('#detail [name=lener]'); s.value = 'p6'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 await wacht(200);
