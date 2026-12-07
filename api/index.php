@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/lib/kern.php';
 require __DIR__ . '/lib/totp.php';
+require __DIR__ . '/lib/mutaties.php';
+require __DIR__ . '/lib/opslag.php';
 
 set_exception_handler(function (Throwable $e): void {
     if ($e instanceof ApiFout) {
@@ -28,7 +30,7 @@ $actie = (string)($_GET['actie'] ?? '');
 $posts = [
     'installeren', 'inloggen', 'totp_start', 'totp_bevestigen', 'totp', 'wachtwoord', 'uitloggen', 'opslaan',
     'gebruiker_toevoegen', 'gebruiker_wijzigen', 'gebruiker_herstel',
-    'wens_indienen', 'wens_status', 'gebruiker_verwijderen',
+    'wens_indienen', 'wens_status', 'gebruiker_verwijderen', 'terugzetten',
 ];
 $gets = ['sessie', 'laad', 'historie', 'versie', 'gebruikers', 'gebeurtenissen', 'wensen'];
 
@@ -206,12 +208,14 @@ switch ($actie) {
         antwoord(['ok' => true]);
 
     // -----------------------------------------------------------------------
-    // Gegevens: elke opslag is een nieuwe versie (versiegeschiedenis)
+    // Gegevens (W-031): één actuele stand; elke opslag is één datamutatie
+    // die alleen vastlegt wat er veranderde.
     // -----------------------------------------------------------------------
     case 'laad':
         vereisIngelogd();
-        $rij = eenRij('SELECT id, data FROM kull_versies ORDER BY id DESC LIMIT 1');
-        antwoord($rij ? ['versie' => (int)$rij['id'], 'data' => json_decode($rij['data'], true)] : ['versie' => 0, 'data' => null]);
+        zorgVoorStand();
+        $stand = leesStand();
+        antwoord(['versie' => $stand['mutatie_id'], 'data' => $stand['data'], 'app_versie' => appVersie()]);
 
     case 'opslaan':
         $g = vereisRol(['beheerder', 'eigenaar']);
@@ -225,18 +229,15 @@ switch ($actie) {
         if (!is_int($vorige) || $vorige < 0) {
             throw new ApiFout('Ongeldige versie.');
         }
-        $json = json_encode($data, JSON_UNESCAPED_UNICODE);
+        $reden = tekstVeld($in, 'reden', 200);
+        zorgVoorStand();
         startSchrijven(); // één opslag tegelijk
         try {
-            $laatste = (int)(eenRij('SELECT MAX(id) AS m FROM kull_versies')['m'] ?? 0);
-            if ($laatste !== $vorige) {
+            $stand = leesStand();
+            if ($stand['mutatie_id'] !== $vorige) {
                 throw new ApiFout('conflict: iemand anders heeft intussen iets opgeslagen.', 409);
             }
-            voerUit(
-                'INSERT INTO kull_versies (data, opgeslagen_op, opgeslagen_door, opgeslagen_door_naam) VALUES (?, ?, ?, ?)',
-                [$json, time(), $g['id'], $g['naam']]
-            );
-            $id = (int)db()->lastInsertId();
+            $id = slaMutatieOp($stand, json_decode(canoniek($data), true), $g, 'wijziging', $reden);
             stopSchrijven(true);
         } catch (Throwable $e) {
             stopSchrijven(false);
@@ -245,21 +246,58 @@ switch ($actie) {
         antwoord(['versie' => $id]);
 
     case 'historie':
+        // W-031 punt 2: alle datamutaties zijn te doorlopen, per 100.
         vereisIngelogd();
-        $rijen = alleRijen('SELECT id, opgeslagen_op, opgeslagen_door_naam FROM kull_versies ORDER BY id DESC LIMIT 100');
-        antwoord(['versies' => array_map(fn ($r) => [
+        zorgVoorStand();
+        $voor = (int)($_GET['voor'] ?? 0);
+        $rijen = $voor > 0
+            ? alleRijen('SELECT id, tijd, door_naam, app_versie, soort, omschrijving FROM kull_mutaties WHERE id < ? ORDER BY id DESC LIMIT 101', [$voor])
+            : alleRijen('SELECT id, tijd, door_naam, app_versie, soort, omschrijving FROM kull_mutaties ORDER BY id DESC LIMIT 101');
+        $meer = count($rijen) > 100;
+        antwoord(['meer' => $meer, 'versies' => array_map(fn ($r) => [
             'versie' => (int)$r['id'],
-            'opgeslagen_op' => gmdate('c', (int)$r['opgeslagen_op']),
-            'door' => $r['opgeslagen_door_naam'],
-        ], $rijen)]);
+            'opgeslagen_op' => gmdate('c', (int)$r['tijd']),
+            'door' => $r['door_naam'],
+            'app_versie' => $r['app_versie'],
+            'soort' => $r['soort'],
+            'omschrijving' => $r['omschrijving'],
+        ], array_slice($rijen, 0, 100))]);
 
     case 'versie':
         vereisIngelogd();
-        $rij = eenRij('SELECT data FROM kull_versies WHERE id = ?', [(int)($_GET['id'] ?? 0)]);
-        if (!$rij) {
+        zorgVoorStand();
+        $doel = (int)($_GET['id'] ?? 0);
+        if ($doel <= 0) {
             throw new ApiFout('Deze versie bestaat niet.', 404);
         }
-        antwoord(['data' => json_decode($rij['data'], true)]);
+        antwoord(['data' => standOp($doel)]);
+
+    case 'terugzetten':
+        // W-031 punt 5: terug naar de stand van vlak na een eerdere
+        // datamutatie. Het terugzetten is zelf ook een datamutatie, dus weer
+        // ongedaan te maken; niets gaat verloren.
+        $g = vereisRol(['beheerder', 'eigenaar']);
+        $doel = $in['naar'] ?? null;
+        $vorige = $in['vorige'] ?? null;
+        if (!is_int($doel) || $doel <= 0 || !is_int($vorige)) {
+            throw new ApiFout('Ongeldige gegevens.');
+        }
+        zorgVoorStand();
+        startSchrijven();
+        try {
+            $stand = leesStand();
+            if ($stand['mutatie_id'] !== $vorige) {
+                throw new ApiFout('conflict: iemand anders heeft intussen iets opgeslagen.', 409);
+            }
+            $data = standOp($doel);
+            $id = slaMutatieOp($stand, $data, $g, 'terugzetten', "Teruggezet naar de stand na datamutatie $doel");
+            stopSchrijven(true);
+        } catch (Throwable $e) {
+            stopSchrijven(false);
+            throw $e;
+        }
+        logGebeurtenis((int)$g['id'], 'teruggezet', "Gegevens teruggezet naar datamutatie $doel");
+        antwoord(['versie' => $id, 'data' => leesStand()['data']]);
 
     // -----------------------------------------------------------------------
     // Gebruikersbeheer (alleen beheerder)

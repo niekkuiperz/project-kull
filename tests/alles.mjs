@@ -85,6 +85,11 @@ try {
   let r = await draai('node', ['--test', '--test-reporter=tap', 'tests/engine.test.mjs']);
   suites.push({ naam: 'engine', titel: 'Rekenkern', code: r.code, tests: leesTap(r.uit) });
 
+  console.log('Datamutaties ...');
+  r = await draai('php', ['tests/mutaties_test.php']);
+  const r2 = await draai('php', ['tests/omzetting_test.php']);
+  suites.push({ naam: 'opslag', titel: 'Datamutaties (W-031)', code: r.code || r2.code, tests: [...leesOkFout(r.uit), ...leesOkFout(r2.uit)] });
+
   console.log('API ...');
   server('127.0.0.1:8790', config('api'));
   await wacht(800);

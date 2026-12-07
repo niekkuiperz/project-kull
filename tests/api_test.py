@@ -293,5 +293,51 @@ except urllib.error.HTTPError as e:
     status, tekst = e.code, e.read().decode()
 check('testhost met productieconfiguratie geweigerd', status == 500 and 'testomgeving' in tekst, (status, tekst[:200]))
 
+# ---- 2.0.0: W-031 datamutaties ---------------------------------------------
+s, r = b2.get('laad')
+v = r['versie']
+data = r['data']
+check('W-031: laden geeft de app-versie van de server', s == 200 and isinstance(r.get('app_versie'), str) and r['app_versie'] != '', r)
+s, r = b2.post('opslaan', {'vorige': v, 'data': data, 'reden': 'Niets veranderd'})
+check('W-031: opslaan zonder verschil maakt geen nieuwe datamutatie', s == 200 and r['versie'] == v, r)
+nieuw = json.loads(json.dumps(data))
+nieuw['leningen'].append({'id': 'l9', 'nummer': 'L-901', 'lener_ids': ['p1'], 'hoofdsom': 5000, 'wijzigingen': []})
+s, r = b2.post('opslaan', {'vorige': v, 'data': nieuw, 'reden': 'Lening opgeslagen'})
+check('W-031: opslaan maakt één datamutatie', s == 200 and r['versie'] == v + 1, r)
+v2 = r['versie']
+s, r = b2.get('historie')
+laatste = r['versies'][0]
+check('W-031: datamutatie met reden, automatische opsomming en app-versie',
+      laatste['versie'] == v2 and laatste['omschrijving'] == 'Lening opgeslagen (lening L-901 toegevoegd)' and laatste['app_versie'] and laatste['soort'] == 'wijziging', laatste)
+s, r = b2.post('opslaan', {'vorige': v2, 'data': nieuw, 'reden': 'x' * 201})
+check('W-031: te lange reden geweigerd', s == 400, r)
+s, r = b2.get('versie', id=v)
+check('W-031: stand van een eerdere datamutatie opvragen door terug te rekenen', s == 200 and all(l['id'] != 'l9' for l in r['data']['leningen']), r)
+s, r = b2.post('terugzetten', {'naar': v, 'vorige': v2 - 1})
+check('W-031: terugzetten met verouderde versie geeft conflict', s == 409, r)
+s, r = b2.post('terugzetten', {'naar': 'een', 'vorige': v2})
+check('W-031: terugzetten naar een ongeldig nummer geweigerd', s == 400, r)
+s, r = b2.post('terugzetten', {'naar': 99999, 'vorige': v2})
+check('W-031: terugzetten naar een onbekende datamutatie geeft 404', s == 404, r)
+s, r = b2.post('terugzetten', {'naar': v, 'vorige': v2})
+check('W-031: terugzetten wordt zelf een datamutatie', s == 200 and r['versie'] == v2 + 1 and all(l['id'] != 'l9' for l in r['data']['leningen']), r)
+s, r = b2.get('historie')
+check('W-031: terugzetten staat als soort terugzetten in de lijst', r['versies'][0]['soort'] == 'terugzetten' and str(v) in r['versies'][0]['omschrijving'], r['versies'][0])
+s, r = b2.post('terugzetten', {'naar': v2, 'vorige': v2 + 1})
+check('W-031: terugzetten is weer ongedaan te maken; niets gaat verloren', s == 200 and any(l['id'] == 'l9' for l in r['data']['leningen']), r)
+s, r = b2.post('gebruiker_toevoegen', {'naam': 'Lezer drie', 'email': 'lezer3@test.nl', 'rol': 'lezer'})
+tijd3 = r['tijdelijk_wachtwoord']
+l3 = Client()
+l3.sessie()
+l3.post('inloggen', {'email': 'lezer3@test.nl', 'wachtwoord': tijd3})
+s, r = l3.post('totp_start')
+g3 = r['geheim']
+l3.post('totp_bevestigen', {'code': totp(g3)})
+l3.post('wachtwoord', {'nieuw': 'een ander lang wachtwoord 3'})
+s, r = l3.get('historie')
+check('W-031: lezer ziet de datamutaties', s == 200 and len(r['versies']) > 0, r)
+s, r = l3.post('terugzetten', {'naar': v, 'vorige': v2 + 2})
+check('W-031: lezer kan niet terugzetten', s == 403, r)
+
 print(f'\n{sum(resultaten)} van {len(resultaten)} controles geslaagd')
 sys.exit(0 if all(resultaten) else 1)

@@ -194,6 +194,35 @@ function maakTabellen(PDO $pdo): void
         naam $tekst NOT NULL,
         verwijderd_op BIGINT NOT NULL
     )$eind");
+    // W-031: één actuele stand plus per opslag alleen wat er veranderde.
+    // kull_versies (volledige kopie per opslag, tot en met 1.5.0) blijft
+    // onaangeroerd staan tot de omzetting is gecontroleerd.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS kull_stand (
+        id INTEGER NOT NULL PRIMARY KEY,
+        data $groot NOT NULL,
+        mutatie_id BIGINT NOT NULL,
+        hash $tekst NOT NULL
+    )$eind");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS kull_mutaties (
+        id $id,
+        tijd BIGINT NOT NULL,
+        door BIGINT NULL,
+        door_naam $tekst NULL,
+        app_versie $tekst NOT NULL,
+        soort $tekst NOT NULL,
+        omschrijving $groot NOT NULL,
+        inhoud $groot NOT NULL,
+        hash_na $tekst NOT NULL
+    )$eind");
+    // W-031 punt 6: een volledige kopie bij elke nieuwe app-versie, als vast
+    // terugvalpunt voor een noodterugdraai.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS kull_kopieen (
+        id $id,
+        app_versie $tekst NOT NULL,
+        mutatie_id BIGINT NOT NULL,
+        tijd BIGINT NOT NULL,
+        data $groot NOT NULL
+    )$eind");
     $pdo->exec("CREATE TABLE IF NOT EXISTS kull_wensen (
         id $id,
         tijd BIGINT NOT NULL,

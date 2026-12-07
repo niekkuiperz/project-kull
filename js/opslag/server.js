@@ -1,6 +1,6 @@
 import { markeerOmgeving } from '../ui/omgeving.js';
-// Opslag via de eigen PHP-backend (map api/). Elke keer opslaan maakt een
-// nieuwe versie; wie wat mag, bepaalt de server.
+// Opslag via de eigen PHP-backend (map api/). Elke keer opslaan is één
+// datamutatie (W-031); wie wat mag, bepaalt de server.
 
 import { ConflictFout } from './lokaal.js';
 
@@ -80,13 +80,22 @@ export class ServerOpslag {
     return { data: r.data, versie: r.versie };
   }
 
-  async bewaar(data, vorigeVersie) {
-    const r = await this.verzoek('opslaan', { methode: 'POST', gegevens: { vorige: vorigeVersie, data } });
+  // W-031: de reden (de melding van het scherm) komt in de omschrijving van de datamutatie.
+  async bewaar(data, vorigeVersie, door, reden = '') {
+    const r = await this.verzoek('opslaan', { methode: 'POST', gegevens: { vorige: vorigeVersie, data, reden: String(reden || '').slice(0, 200) } });
     return r.versie;
   }
 
-  async historie() {
-    return (await this.verzoek('historie')).versies;
+  // W-031: alle datamutaties, per 100 (voor = nummer waarvoor de volgende 100 komen).
+  async historie(voor = 0) {
+    const r = await this.verzoek('historie', { extra: voor ? `&voor=${Number(voor)}` : '' });
+    r.versies.meer = r.meer;
+    return r.versies;
+  }
+
+  // W-031: terugzetten rekent de server; het terugzetten is zelf een datamutatie.
+  async terugzetten(naar, vorigeVersie) {
+    return this.verzoek('terugzetten', { methode: 'POST', gegevens: { naar, vorige: vorigeVersie } });
   }
 
   async laadVersie(versie) {

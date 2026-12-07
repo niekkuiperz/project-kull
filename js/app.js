@@ -83,7 +83,7 @@ export const app = {
     const kopie = structuredClone(this.data);
     aanpassing(kopie);
     try {
-      this.versie = await this.opslag.bewaar(kopie, this.versie, this.gebruiker?.naam || '');
+      this.versie = await this.opslag.bewaar(kopie, this.versie, this.gebruiker?.naam || '', melding || '');
       this.data = kopie;
       this.herbereken();
       if (melding) toast(melding);
@@ -101,6 +101,27 @@ export const app = {
       for (const k of Object.keys(d)) delete d[k];
       Object.assign(d, n);
     }, melding);
+  },
+
+  // W-031: terugzetten naar de stand na een eerdere datamutatie.
+  async zetTerug(versie) {
+    if (!this.kanBewerken()) throw new Error('Je hebt alleen leesrechten.');
+    if (!this.opslag.terugzetten) {
+      const data = await this.opslag.laadVersie(versie);
+      return this.vervangAlles(data, `Teruggezet naar de stand na datamutatie ${versie}`);
+    }
+    try {
+      const r = await this.opslag.terugzetten(versie, this.versie);
+      this.versie = r.versie;
+      this.data = normaliseer(r.data);
+      this.herbereken();
+      toast(`Teruggezet naar de stand na datamutatie ${versie}`);
+      return true;
+    } catch (e) {
+      toast(e.message, 'fout');
+      if (e instanceof ConflictFout || e instanceof SessieVerlopen) setTimeout(() => location.reload(), 4000);
+      return false;
+    }
   },
 
   ga(hash) {

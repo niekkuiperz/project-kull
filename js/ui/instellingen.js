@@ -19,7 +19,7 @@ export function toon(app, root) {
       <h2>Opslag</h2>
       ${lokaal
         ? `<div class="melding waarschuwing"><strong>Lokale proefmodus.</strong> De gegevens staan alleen in deze browser op deze computer. Wis je de browsergegevens, dan ben je ze kwijt. Gebruik dit om uit te proberen; voor echt gebruik koppel je de gedeelde database (zie README).</div>`
-        : '<p>Gegevens staan in de gedeelde database. Elke wijziging maakt een nieuwe versie; eerdere versies zijn hieronder terug te zetten.</p>'}
+        : '<p>Gegevens staan in de gedeelde database. Elke wijziging wordt vastgelegd als datamutatie; een eerdere stand is hieronder terug te zetten.</p>'}
     </section>
 
     ${bewerk ? `<section>
@@ -47,7 +47,8 @@ export function toon(app, root) {
     </section>
 
     <section>
-      <h2>Versiebeheer</h2>
+      <h2>Datamutaties</h2>
+      <p class="hint">Elke opslag is één datamutatie: wie, wanneer, met welke versie van de app en wat er veranderde. Terugzetten zet de gegevens terug naar de stand vlak na die datamutatie; dat terugzetten is zelf ook een datamutatie, dus niets gaat verloren. Dit is iets anders dan de <a href="#/versies">Versiegeschiedenis</a> van de app.</p>
       <div id="historie"><p class="leeg">Laden...</p></div>
     </section>
 
@@ -85,7 +86,7 @@ export function toon(app, root) {
       const json = JSON.parse(await bestand.text());
       const data = json.soort === 'leningadministratie-backup' ? json.data : json;
       if (!Array.isArray(data?.leningen) || !Array.isArray(data?.ontvangsten) || !Array.isArray(data?.leners)) throw new Error('Dit is geen back-up van de leningadministratie.');
-      if (!confirm(`Back-up terugzetten met ${data.leningen.length} leningen en ${data.ontvangsten.length} ontvangsten? De huidige gegevens worden vervangen (de huidige stand blijft in Versiebeheer).`)) return;
+      if (!confirm(`Back-up terugzetten met ${data.leningen.length} leningen en ${data.ontvangsten.length} ontvangsten? De huidige gegevens worden vervangen (de huidige stand blijft terug te zetten via Datamutaties).`)) return;
       if (await app.vervangAlles(data, 'Back-up teruggezet')) app.ga('#/');
     } catch (fout) {
       melding.innerHTML = meldingen([fout.message]);
@@ -119,20 +120,30 @@ export function toon(app, root) {
 }
 
 async function toonHistorie(app, el) {
+  const server = app.opslag.modus === 'server';
+  const rij = (h) => `<tr><td>${h.versie}</td><td>${esc(new Date(h.opgeslagen_op).toLocaleString('nl-NL'))}</td><td>${esc(h.door || '')}</td>
+    ${server ? `<td>${esc(h.app_versie || '')}</td>` : ''}<td>${esc(h.omschrijving || '')}</td>
+    <td>${h.versie === app.versie ? '<span class="label">huidig</span>' : app.kanBewerken() ? `<button type="button" class="link" data-versie="${h.versie}">Terugzetten</button>` : ''}</td></tr>`;
   try {
     const lijst = await app.opslag.historie();
-    if (!lijst.length) { el.innerHTML = '<p class="leeg">Nog geen opgeslagen versies.</p>'; return; }
-    el.innerHTML = `${app.opslag.modus === 'lokaal' ? '<p class="hint">In de proefmodus worden alleen de laatste 15 versies bewaard.</p>' : ''}
-      <table class="tabel compact"><thead><tr><th>Versie</th><th>Opgeslagen op</th><th>Door</th><th></th></tr></thead><tbody>
-      ${lijst.map((h) => `<tr><td>${h.versie}</td><td>${esc(new Date(h.opgeslagen_op).toLocaleString('nl-NL'))}</td><td>${esc(h.door || '')}</td>
-        <td>${h.versie === app.versie ? '<span class="label">huidig</span>' : app.kanBewerken() ? `<button type="button" class="link" data-versie="${h.versie}">Terugzetten</button>` : ''}</td></tr>`).join('')}
-      </tbody></table>`;
+    if (!lijst.length) { el.innerHTML = '<p class="leeg">Nog geen datamutaties.</p>'; return; }
+    el.innerHTML = `${app.opslag.modus === 'lokaal' ? '<p class="hint">In de proefmodus worden alleen de laatste 15 datamutaties bewaard.</p>' : ''}
+      <table class="tabel compact" id="mutaties"><thead><tr><th>Nr</th><th>Wanneer</th><th>Door</th>${server ? '<th>App-versie</th>' : ''}<th>Wat</th><th></th></tr></thead><tbody>
+      ${lijst.map(rij).join('')}</tbody></table>
+      ${lijst.meer ? '<div class="knoppen"><button type="button" class="knop secundair" id="meer-mutaties">Oudere datamutaties</button></div>' : ''}`;
+    let laatste = lijst[lijst.length - 1].versie;
     el.addEventListener('click', async (e) => {
+      if (e.target.id === 'meer-mutaties') {
+        const volgende = await app.opslag.historie(laatste);
+        el.querySelector('#mutaties tbody').insertAdjacentHTML('beforeend', volgende.map(rij).join(''));
+        if (volgende.length) laatste = volgende[volgende.length - 1].versie;
+        if (!volgende.meer) e.target.remove();
+        return;
+      }
       const v = e.target.dataset.versie;
       if (!v) return;
-      if (!confirm(`Versie ${v} terugzetten? Dat wordt een nieuwe versie; niets gaat verloren.`)) return;
-      const data = await app.opslag.laadVersie(Number(v));
-      if (await app.vervangAlles(data, `Versie ${v} teruggezet`)) app.ga('#/');
+      if (!confirm(`Terugzetten naar de stand vlak na datamutatie ${v}? Dat wordt een nieuwe datamutatie; niets gaat verloren.`)) return;
+      if (await app.zetTerug(Number(v))) app.ga('#/');
     });
   } catch (e) {
     el.innerHTML = `<div class="melding fout">${esc(e.message)}</div>`;

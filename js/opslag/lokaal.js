@@ -38,13 +38,13 @@ export class LokaleOpslag {
     return { data: inhoud.data, versie: inhoud.versie };
   }
 
-  async bewaar(data, vorigeVersie, door) {
+  async bewaar(data, vorigeVersie, door, reden = '') {
     const inhoud = this.lees() || { versie: 0, data: null, historie: [] };
     if (inhoud.versie !== vorigeVersie) {
       throw new ConflictFout('De gegevens zijn intussen in een ander tabblad gewijzigd. Herlaad de pagina.');
     }
     const versie = inhoud.versie + 1;
-    const historie = [{ versie, opgeslagen_op: new Date().toISOString(), door, data }, ...(inhoud.historie || [])].slice(0, MAX_HISTORIE);
+    const historie = [{ versie, opgeslagen_op: new Date().toISOString(), door, omschrijving: reden || '', data }, ...(inhoud.historie || [])].slice(0, MAX_HISTORIE);
     try {
       this.schrijf({ versie, data, historie });
     } catch {
@@ -56,7 +56,7 @@ export class LokaleOpslag {
 
   async historie() {
     const inhoud = this.lees();
-    return (inhoud?.historie || []).map((h) => ({ versie: h.versie, opgeslagen_op: h.opgeslagen_op, door: h.door }));
+    return (inhoud?.historie || []).map((h) => ({ versie: h.versie, opgeslagen_op: h.opgeslagen_op, door: h.door, omschrijving: h.omschrijving || '' }));
   }
 
   async laadVersie(versie) {
