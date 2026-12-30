@@ -71,6 +71,10 @@ section { margin-bottom: 1rem; }
 .tabel thead th { background: #eef1f4; font-weight: 600; font-size: 0.85rem; }
 .tabel tfoot th { background: #eef1f4; }
 .tabel.compact th, .tabel.compact td { padding: 0.3rem 0.55rem; }
+/* W-026: kolommen ter vergelijking met een echte annuïteit */
+.tabel th.midden { text-align: center; }
+.tabel td.vergelijk, .tabel th.vergelijk { background: var(--blauw-vlak); }
+.tabel tfoot td { background: #eef1f4; font-weight: 600; }
 .getal { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr.ernst-hoog td { background: #fff7f6; }
 tr.status-achterstand td { background: var(--rood-vlak); }
@@ -98,6 +102,8 @@ tr.status-gepland td, tr.status-vervallen td { color: var(--zacht); }
 .formulier.smal { max-width: 480px; }
 fieldset { border: none; margin: 0 0 1rem; padding: 0; }
 fieldset:disabled { opacity: 0.85; }
+/* W-036: velden die bij de gekozen aflossingsvorm niet horen */
+.formulier input:disabled { background: #eef1f4; color: #8a939c; cursor: not-allowed; }
 legend { font-weight: 650; font-size: 1.05rem; margin-bottom: 0.4rem; padding: 0; }
 label { display: block; font-weight: 500; margin-bottom: 0.7rem; }
 input, select, textarea {

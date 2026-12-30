@@ -128,8 +128,8 @@ await foto('3-lening-bewerken');
 
 t = await ga('#/leningen/lv');
 check('oude lening met vrij aflossen wordt aflossingsvrij', (await js('document.getElementById("lening-form").aflossingsvorm.value')) === 'aflossingsvrij');
-check('keuzelijst aflossingsvorm heeft alleen annuïtair, lineair, aflossingsvrij',
-  (await js('[...document.getElementById("lening-form").aflossingsvorm.options].map(o => o.value).join(",")')) === 'annuitair,lineair,aflossingsvrij');
+check('keuzelijst aflossingsvorm: annuïtair eenvoudig, annuïtair standaard, lineair, aflossingsvrij, geen vrij aflossen (W-035)',
+  (await js('[...document.getElementById("lening-form").aflossingsvorm.options].map(o => o.value + "=" + o.textContent).join(",")')) === 'annuitair=Annuïtair eenvoudig,annuitair_standaard=Annuïtair standaard,lineair=Lineair,aflossingsvrij=Aflossingsvrij');
 check('geen "Vrij aflossen" meer op het scherm', !/vrij aflossen/i.test(t));
 t = await ga('#/lening/lv');
 check('leningkaart V-1 toont aflossingsvrij zonder foutmelding', /Aflossingsvrij/.test(t) && !/Onbekende aflossingsvorm/.test(t));
@@ -401,6 +401,75 @@ t = await ga('#/instellingen');
 await wacht(500);
 t = await js('document.getElementById("inhoud").innerText');
 check('W-031: datamutaties tonen wat er veranderde', /Ontvangst bevestigd uit afschrift|Ontvangst ingevoerd/.test(t), t.slice(0, 400));
+
+// Versie 2.1.0
+t = await ga('#/leningen');
+check('W-035: bestaande annuïtaire lening heet Annuïtair eenvoudig', /Annuïtair eenvoudig/.test(t) && !/Annuïtair,/.test(t));
+await js(`(() => { const v = document.querySelector('#filters [name=annuiteit]'); v.checked = true; v.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await wacht(400);
+t = await js('document.getElementById("inhoud").innerText');
+check('W-026: vinkje onder Leningen geeft de kolommen rente annuïtair en afgeleide rente', /Afgeleide rente/.test(t) && /annuïtair/.test(t) && /\d+,\d\d%/.test(t), t.slice(0, 500));
+await js(`(() => { const v = document.querySelector('#filters [name=annuiteit]'); v.checked = false; v.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await wacht(300);
+
+t = await ga('#/lening/n1');
+check('W-026: leningkaart van Annuïtair eenvoudig toont de vergelijking met de afgeleide rente', /Vergelijking met echte annuïteit/.test(t) && /Afgeleide rente/.test(t) && /beginsaldo/.test(t), t.slice(0, 800));
+check('W-026: termijnschema standaard zonder kolommen annuïtair', !/Rente annuïtair/.test(t));
+await js(`(() => { const v = document.getElementById('toon-annuiteit'); v.checked = true; v.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await wacht(400);
+t = await js('document.getElementById("inhoud").innerText');
+check('W-026: schakelaar toont de kolommen rente, aflossing en saldo annuïtair', /Rente annuïtair/.test(t) && /Saldo annuïtair/.test(t));
+await foto('21-leningkaart-vergelijking');
+await js(`(() => { const v = document.getElementById('toon-annuiteit'); v.checked = false; v.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await wacht(300);
+t = await ga('#/lening/lg');
+check('W-026: geen vergelijking bij aflossingsvrij', !/Vergelijking met echte annuïteit/.test(t));
+
+t = await ga('#/leningen/nieuw');
+const zet = (naam, waarde) => js(`(() => { const f = document.getElementById('lening-form'); const e = f[${JSON.stringify(naam)}]; e.value = ${JSON.stringify(waarde)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+const status = () => js(`(() => { const f = document.getElementById('lening-form'); return { eind: f.einddatum.disabled, bedrag: f.termijnbedrag.disabled, label: document.getElementById('label-termijnbedrag').textContent, hintE: document.getElementById('hint-einddatum').textContent, hintB: document.getElementById('hint-termijnbedrag').textContent }; })()`);
+await zet('aflossingsvorm', 'aflossingsvrij');
+let st = await status();
+check('W-036: aflossingsvrij: vast termijnbedrag grijs met uitleg', st.bedrag && !st.eind && /Niet bij aflossingsvrij/.test(st.hintB), JSON.stringify(st));
+await zet('aflossingsvorm', 'lineair');
+st = await status();
+check('W-033: lineair: veld heet Aflossing per termijn, beide velden open', st.label === 'Aflossing per termijn (€)' && !st.bedrag && !st.eind, JSON.stringify(st));
+await zet('termijnbedrag', '1000');
+st = await status();
+await foto('22-lineair-aflossing-per-termijn');
+check('W-036: lineair met aflossing per termijn: einddatum grijs met uitleg', st.eind && !st.bedrag && /looptijd volgt uit de aflossing per termijn/.test(st.hintE), JSON.stringify(st));
+await zet('termijnbedrag', '');
+await zet('einddatum', '2027-12-01');
+st = await status();
+check('W-036: lineair met einddatum: aflossing per termijn grijs', st.bedrag && !st.eind, JSON.stringify(st));
+await zet('einddatum', '');
+await zet('aflossingsvorm', 'annuitair_standaard');
+st = await status();
+check('W-035: annuïtair standaard: vast termijnbedrag en einddatum allebei open', !st.bedrag && !st.eind && st.label === 'Vast termijnbedrag (€)', JSON.stringify(st));
+await js(`(() => { const f = document.getElementById('lening-form'); f.lener_id.value = f.lener_id.options[1].value; })()`);
+await zet('hoofdsom', '50.000');
+await zet('rente', '10');
+await zet('ingangsdatum', '2026-01-01');
+await zet('einddatum', '2031-01-01');
+await zet('eerste_vervaldatum', '2026-02-01');
+await js('document.querySelector("#bereken").click()');
+await wacht(300);
+t = await js('document.getElementById("inhoud").innerText');
+check('W-035: schema berekenen bij annuïtair standaard: 1.062,35 per maand met rente 416,67', /Berekend schema/.test(t) && /€\s?1\.062,35 \(rente €\s?416,67, aflossing €\s?645,68\)/.test(t), t.match(/Berekend schema[^\n]*/)?.[0]);
+
+// W-034: een wijziging naar lineair zonder einddatum kan niet worden toegevoegd.
+t = await ga('#/leningen/lg');
+await js(`(() => { document.querySelector('details.nieuwe-wijziging').open = true; const k = document.querySelector('[data-w=aflossingsvorm]'); k.value = 'lineair'; k.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[data-w=datum]').value = '2026-09-01'; })()`);
+await wacht(200);
+check('W-034: bij een wijziging naar lineair staat dat een einddatum of aflossing verplicht is', await js('!document.getElementById("hint-wijziging").hidden && /verplicht/.test(document.getElementById("hint-wijziging").textContent)'));
+await js('document.getElementById("wijziging-toevoegen").click()');
+await wacht(200);
+check('W-034: toevoegen zonder einddatum geeft een melding en voegt niets toe', /eigen nieuwe einddatum nodig/.test(await js('document.getElementById("meldingen").innerText')) && !/lineair/.test(await js('document.getElementById("wijzigingen").innerText')));
+await js(`(() => { document.querySelector('[data-w=einddatum]').value = '2030-09-01'; document.getElementById('wijziging-toevoegen').click(); })()`);
+await wacht(200);
+check('W-034: met eigen einddatum wordt de wijziging toegevoegd', /lineair, einddatum 01-09-2030/.test(await js('document.getElementById("wijzigingen").innerText')));
+await js(`(() => { const k = document.querySelector('[data-w=aflossingsvorm]'); k.value = 'aflossingsvrij'; k.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+check('W-036: wijziging naar aflossingsvrij: vast termijnbedrag grijs', await js('document.querySelector("[data-w=termijnbedrag]").disabled'));
 
 check('geen JavaScript-fouten', fouten.length === 0);
 if (fouten.length) console.log(fouten.join('\n'));

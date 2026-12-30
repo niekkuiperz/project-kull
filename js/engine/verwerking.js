@@ -22,7 +22,9 @@ import { naarCenten, formatEuro } from './geld.js';
 // die termijn horen (iemand betaalt de termijn van 1 maart al op 27 februari).
 export const MARGE_VOORUIT_DAGEN = 45;
 
-export const AFLOSSINGSVORMEN = ['annuitair', 'lineair', 'aflossingsvrij'];
+// 'annuitair' is Annuïtair eenvoudig (de praktijkmethode, W-022);
+// 'annuitair_standaard' is een echte annuïteit (W-035).
+export const AFLOSSINGSVORMEN = ['annuitair', 'annuitair_standaard', 'lineair', 'aflossingsvrij'];
 
 // Tot en met versie 1.1.0 bestond ook "vrij aflossen". Die vorm is opgegaan in
 // aflossingsvrij: daar verlaagt een extra aflossing al de rente vanaf de
@@ -72,6 +74,9 @@ export function maakSegmenten(lening) {
     if (w.einddatum) params.einddatum = w.einddatum;
     if (heeft(w.termijnbedrag)) {
       params.termijnbedrag = naarCenten(w.termijnbedrag);
+    } else if (params.aflossingsvorm === 'lineair' && vorige.aflossingsvorm === 'lineair' && !w.aflossingsvorm && !w.einddatum) {
+      // W-033: bij lineair is het vaste bedrag alleen de aflossing; een nieuwe
+      // rente verandert die niet.
     } else if (w.aflossingsvorm || w.einddatum || heeft(w.rente)) {
       // Een nieuwe rente of looptijd betekent een nieuw termijnbedrag, tenzij
       // er uitdrukkelijk een vast bedrag is afgesproken.
@@ -116,15 +121,18 @@ function termijnDatums(params, start, grens) {
 }
 
 // Zonder einddatum is een schema alleen te berekenen bij aflossingsvrij
-// (doorlopende rentetermijnen) en annuïtair met een vast
-// termijnbedrag (de looptijd volgt dan uit het bedrag). W-005.
+// (doorlopende rentetermijnen), bij annuïtair (eenvoudig of standaard) met
+// een vast termijnbedrag en bij lineair met een vaste aflossing per termijn
+// (de looptijd volgt dan uit het bedrag). W-005, W-033, W-035.
+// Bij lineair betekent het veld termijnbedrag de aflossing per termijn (zonder
+// rente); bij annuïtair het hele termijnbedrag (rente plus aflossing).
 export function einddatumNodig(params) {
   const vorm = normaliseerVorm(params.aflossingsvorm);
-  return vorm === 'lineair' || (vorm === 'annuitair' && !params.termijnbedrag);
+  return ['lineair', 'annuitair', 'annuitair_standaard'].includes(vorm) && !params.termijnbedrag;
 }
 
-// Verste datum waarvoor termijnen worden gemaakt bij annuïtair met een vast
-// termijnbedrag en zonder einddatum.
+// Verste datum waarvoor termijnen worden gemaakt bij een vast bedrag zonder
+// einddatum.
 const VERSTE_DATUM = '2199-12-31';
 
 function nieuweTermijn(segment, vervaldatum, rente, aflossing) {
@@ -170,9 +178,13 @@ function genereerTermijnen(segment, segIndex, P, volgende, grensVrij, signalen) 
     annuiteit = { B0, rente: Math.round((B0 / 2) * i) };
   }
 
-  // Annuïtair met vast bedrag en zonder einddatum: termijnen tot de lening is
+  // Met een vast bedrag en zonder einddatum: termijnen tot de lening is
   // afgelost. Kan het bedrag de rente niet dekken, dan alleen tot de grens.
-  const onbegrensd = open && vorm === 'annuitair' && params.termijnbedrag > annuiteit.rente;
+  // Lineair met een vaste aflossing (W-033) lost altijd af.
+  const onbegrensd = open && (
+    (vorm === 'annuitair' && params.termijnbedrag > annuiteit.rente)
+    || (vorm === 'annuitair_standaard' && params.termijnbedrag > Math.round(P * i))
+    || (vorm === 'lineair' && params.termijnbedrag > 0));
   const datums = termijnDatums(params, segment.start, onbegrensd ? VERSTE_DATUM : grensVrij);
   const n = datums.length;
   if (n === 0) return termijnen;
@@ -203,12 +215,44 @@ function genereerTermijnen(segment, segIndex, P, volgende, grensVrij, signalen) 
       termijnen.push(nieuweTermijn(segIndex, datums[k], rente, a));
       B -= a;
     }
-  } else if (vorm === 'lineair') {
-    const a = Math.round(P / n);
+  } else if (vorm === 'annuitair_standaard') {
+    // W-035: echte annuïteit. Elke termijn hetzelfde bedrag; de rente gaat
+    // over het saldo aan het begin van de termijn, de rest is aflossing. Het
+    // bedrag volgt uit saldo, rente en het aantal termijnen tot de einddatum,
+    // of is vast (dan volgt de looptijd). Bij een beginstand of na een
+    // wijziging rekent dit vanaf het saldo op dat moment over de resterende
+    // termijnen. De laatste termijn lost het restant af.
+    let bedrag;
+    if (params.termijnbedrag) bedrag = params.termijnbedrag;
+    else if (i === 0) bedrag = Math.round(P / n);
+    else bedrag = Math.round((P * i) / (1 - (1 + i) ** -n));
+    if (bedrag <= Math.round(P * i)) {
+      signalen.push({ soort: 'gegevens', ernst: 'waarschuwing', tekst: 'Het vaste termijnbedrag is niet hoger dan de rente; er wordt niets afgelost.' });
+    }
     let B = P;
     for (let k = 0; k < n && B > 0; k += 1) {
       const rente = Math.round(B * i);
-      const afl = k === n - 1 ? B : Math.min(a, B);
+      let a = Math.max(0, Math.min(bedrag - rente, B));
+      if (!open && k === n - 1) a = B;
+      if (open && a > 0 && B - a <= 100) a = B;
+      termijnen.push(nieuweTermijn(segIndex, datums[k], rente, a));
+      B -= a;
+    }
+  } else if (vorm === 'lineair') {
+    // Zonder vast bedrag: het saldo gelijk verdeeld over de termijnen tot de
+    // einddatum. Met een vaste aflossing per termijn (W-033): elke termijn dat
+    // bedrag, de laatste termijn het restant; zonder einddatum volgt de
+    // looptijd daaruit. Rente steeds over het saldo aan het begin van de
+    // termijn.
+    const a = params.termijnbedrag || Math.round(P / n);
+    let B = P;
+    for (let k = 0; k < n && B > 0; k += 1) {
+      const rente = Math.round(B * i);
+      let afl = Math.min(a, B);
+      if (!open && k === n - 1) afl = B;
+      // Zonder einddatum: een afrondingsrestje van hooguit een euro gaat mee
+      // in deze termijn in plaats van een extra termijn van een paar cent.
+      if (open && B - afl <= 100) afl = B;
       termijnen.push(nieuweTermijn(segIndex, datums[k], rente, afl));
       B -= afl;
     }

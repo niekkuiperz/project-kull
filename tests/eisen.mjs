@@ -19,7 +19,7 @@
 // rollen (rechten per rol, API en schermen), ui (schermen in een onzichtbare Chrome),
 // opslag (datamutaties, W-031), sessie (sessie verlopen, W-025).
 
-export const GELDIG_VOOR = '2.0.0';
+export const GELDIG_VOOR = '2.1.0';
 
 export const EISEN = [
   // ---- Eisendocument: functioneel ------------------------------------------
@@ -172,7 +172,15 @@ export const EISEN = [
     auto: [['sessie', /^W-025/]],
     opmerking: 'In 2.0.0 alleen het sessiedeel (10 minuten, activiteit telt, afschermen bij verlopen); de concepten komen later (besluit 07-12-2026, W-004/V-19).',
     hand: ['Op de testomgeving 10 minuten niets doen: gegevens verdwijnen van het scherm en het inlogscherm verschijnt; ook na slaapstand van de computer.'] },
-  { id: 'W-026', titel: 'Annuïtair als echte annuïteit tonen', status: 'gepland', auto: [] },
+  { id: 'W-026', titel: 'Vergelijking met een echte annuïteit tonen', status: 'gebouwd', sinds: '2.1.0',
+    auto: [['engine', /^W-026/], ['ui', /^W-026/]],
+    opmerking: 'Alleen bij Annuïtair eenvoudig (W-035/V-03). Beginstand: vanaf het beginsaldo (besluit W-026/V-01).',
+    hand: [
+      'Invoer: proefmodus, Fictieve testgegevens laden; Leningen, vinkje Vergelijk met echte annuïteit aan. Verwacht: bij Annuïtair eenvoudig drie extra kolommen (rente dit jaar, rente dit jaar annuïtair, afgeleide rente); bij andere vormen leeg; saldi in de tabel ongewijzigd.',
+      'Invoer: leningkaart van een lening met Annuïtair eenvoudig, schakelaar Toon echte annuïteit aan en uit, daarna Afdrukken of PDF. Verwacht: blok Vergelijking met echte annuïteit met de afgeleide rente en per jaar rente, aflossing en saldo; kolommen annuïtair alleen met de schakelaar aan; op de afdruk alleen met de schakelaar aan.',
+      'Invoer: nieuwe fictieve lening 50.000, 10%, per maand, ingangsdatum 1-1-2026, eerste vervaldatum 31-1-2026, einddatum 31-12-2030, Annuïtair eenvoudig. Verwacht op de leningkaart: afgeleide rente 9,15% per jaar (effectief 9,55%); rente annuïtair per jaar 4.236,07, 3.447,02, 2.582,63, 1.635,72 en 598,36; totale rente beide 12.499,80.',
+      'Op de testomgeving met een kopie van productie (alleen in de browser): per lening met Annuïtair eenvoudig nagaan dat de afgeleide rente plausibel is, vooral bij leningen met een beginstand.',
+    ] },
   { id: 'W-027', titel: 'Totalen boven de tabel Leningen', status: 'te_beoordelen', auto: [] },
   { id: 'W-028', titel: 'Overzicht als dashboard', status: 'te_beoordelen', auto: [] },
   { id: 'W-029', titel: 'Bedrag van de acties op het Overzicht', status: 'te_beoordelen', auto: [] },
@@ -182,5 +190,29 @@ export const EISEN = [
     hand: [
       'Op de testomgeving een kopie van productie terugzetten en controleren dat de eenmalige omzetting slaagt: Datamutaties toont de oude versies met hun nummer, tijd en naam; Nieuwe versie controleren geeft geen onverklaarde verschillen.',
       'Op productie na de uitrol: de omzetting is gelukt (logboek: versies omgezet naar datamutaties) en de oude tabel kull_versies staat er nog; pas na controle verwijderen (aparte stap, niet in 2.0.0).',
+    ] },
+  { id: 'W-033', titel: 'Lineair met een vaste aflossing per termijn', status: 'gebouwd', sinds: '2.1.0',
+    auto: [['engine', /^W-033/], ['ui', /^W-033/]],
+    hand: [
+      'Invoer: nieuwe fictieve lening 10.500, 6%, per maand, ingangsdatum 1-1-2026, eerste vervaldatum 1-2-2026, Lineair, Aflossing per termijn 1.000, geen einddatum; Schema berekenen. Verwacht: 11 termijnen; eerste termijn 1-2-2026 met 52,50 rente en 1.000,00 aflossing; laatste termijn 1-12-2026 met 2,50 rente en 500,00 aflossing; totale rente 302,50.',
+      'Invoer: dezelfde lening met een einddatum 1-12-2026 en zonder aflossing per termijn. Verwacht: 11 termijnen van 954,55 aflossing, de laatste 954,50 (zoals vóór 2.1.0).',
+    ] },
+  { id: 'W-034', titel: 'Wijziging naar lineair of annuïtair alleen met een eigen einddatum of vast bedrag', status: 'gebouwd', sinds: '2.1.0',
+    auto: [['engine', /^W-034/], ['ui', /^W-034/]],
+    hand: [
+      'Invoer: fictieve aflossingsvrije lening 12.000, 6%, per maand, zonder einddatum; Wijziging toevoegen per 1-6-2026, nieuwe aflossingsvorm Lineair, zonder einddatum. Verwacht: melding dat de wijziging een eigen nieuwe einddatum nodig heeft; de wijziging wordt niet toegevoegd.',
+      'Invoer: dezelfde wijziging met nieuwe einddatum 1-6-2027; Opslaan. Verwacht: vanaf 1-7-2026 twaalf termijnen met 1.000,00 aflossing en 60,00, 55,00, 50,00 enzovoort rente.',
+    ] },
+  { id: 'W-035', titel: 'Annuïtair eenvoudig en Annuïtair standaard', status: 'gebouwd', sinds: '2.1.0',
+    auto: [['engine', /^W-035/], ['ui', /^W-035/]],
+    hand: [
+      'Invoer: leningen en leningkaarten van bestaande annuïtaire leningen bekijken. Verwacht: vorm heet Annuïtair eenvoudig; schema, saldo en meldingen ongewijzigd ten opzichte van 2.0.0 (Nieuwe versie controleren: 0 leningen met verschil).',
+      'Invoer: nieuwe fictieve lening 50.000, 10%, per maand, ingangsdatum 1-1-2026, eerste vervaldatum 1-2-2026, einddatum 1-1-2031, Annuïtair standaard; Schema berekenen. Verwacht: 60 termijnen; eerste termijn 1.062,35 met 416,67 rente en 645,68 aflossing; de rente daalt per termijn.',
+    ] },
+  { id: 'W-036', titel: 'Alleen geldige combinaties in de formulieren; bestaande gegevens nalopen', status: 'gebouwd', sinds: '2.1.0',
+    auto: [['engine', /^W-036/], ['ui', /^W-036/]],
+    hand: [
+      'Invoer: nieuwe lening; aflossingsvorm achtereenvolgens Aflossingsvrij, Lineair (met en zonder aflossing per termijn, met en zonder einddatum), Annuïtair eenvoudig en Annuïtair standaard. Verwacht: bij aflossingsvrij is het vaste termijnbedrag grijs; bij lineair wordt de einddatum grijs zodra er een aflossing per termijn staat en andersom; elk grijs veld heeft een korte uitleg.',
+      'Vóór de uitrol (eis gebruiker 30-12-2026): op een verse back-up van productie node tests/acceptatie/controleer_combinaties.mjs draaien (alleen leningnummers en soort fout, geen namen of bedragen). Verwacht: 0 fouten. Elke gevonden lening eerst herstellen in de app op productie (huidige versie), daarna opnieuw controleren op een nieuwe back-up tot er 0 over zijn.',
     ] },
 ];

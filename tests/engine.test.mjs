@@ -672,3 +672,390 @@ test('W-030: status van een IBAN ten opzichte van de gekozen lener', () => {
   assert.equal(andere.lener.id, 'a');
   assert.equal(ibanStatus('NL00 TEST 0000 0000 12', 'b', leners).soort, 'nieuw');
 });
+
+// ---------------------------------------------------------------------------
+// Versie 2.1.0
+// ---------------------------------------------------------------------------
+{
+  const { controleerLening, controleerCombinaties, combinatieFouten } = await import('../js/engine/administratie.js');
+  const leners = [{ id: 'a', naam: 'Proef A (fictief)', tegenrekeningen: [] }];
+  const data = { ...legeAdministratie(), leners };
+  const som = (lijst, veld) => lijst.reduce((s, x) => s + x[veld], 0);
+
+  // W-033: lineair met een vaste aflossing per termijn. Voorbeeld uit de
+  // wensenlijst (fictief): 10.500 tegen 6%, 1.000 aflossing per maand.
+  const vast = { ...basis, hoofdsom: 10500, rente: 6, aflossingsvorm: 'lineair', einddatum: null, termijnbedrag: 1000 };
+
+  test('W-033: lineair met vaste aflossing: 10 termijnen van 1.000 en een laatste van 500', () => {
+    const r = verwerkLening(vast, [], '2026-01-01');
+    assert.equal(r.termijnen.length, 11);
+    assert.ok(r.termijnen.slice(0, 10).every((t) => t.aflossing === 100000));
+    assert.equal(r.termijnen[10].aflossing, 50000);
+    assert.equal(r.termijnen[0].vervaldatum, '2026-02-01');
+    assert.equal(r.termijnen[10].vervaldatum, '2026-12-01');
+    assert.deepEqual(r.termijnen.map((t) => t.rente), [5250, 4750, 4250, 3750, 3250, 2750, 2250, 1750, 1250, 750, 250]);
+    assert.equal(som(r.termijnen, 'rente'), 30250);
+    assert.equal(som(r.termijnen, 'aflossing'), 1050000);
+    assert.equal(r.signalen.length, 0);
+  });
+
+  test('W-033: lineair met einddatum werkt zoals voorheen', () => {
+    const r = verwerkLening({ ...vast, termijnbedrag: null, einddatum: '2026-12-01' }, [], '2026-01-01');
+    assert.equal(r.termijnen.length, 11);
+    assert.ok(r.termijnen.slice(0, 10).every((t) => t.aflossing === 95455));
+    assert.equal(r.termijnen[10].aflossing, 95450);
+  });
+
+  test('W-033: vaste aflossing die precies opgaat', () => {
+    const r = verwerkLening({ ...vast, hoofdsom: 10000 }, [], '2026-01-01');
+    assert.equal(r.termijnen.length, 10);
+    assert.ok(r.termijnen.every((t) => t.aflossing === 100000));
+  });
+
+  test('W-033: vaste aflossing met een beginstand rekent vanaf het beginsaldo', () => {
+    const r = verwerkLening({ ...vast, ingangsdatum: '2024-01-01', hoofdsom: 20000, beginstand: { datum: '2026-01-01', saldo: 2500 } }, [], '2026-01-01');
+    assert.deepEqual(r.termijnen.map((t) => t.aflossing), [100000, 100000, 50000]);
+    assert.equal(r.termijnen[0].vervaldatum, '2026-02-01');
+    assert.equal(r.termijnen[0].rente, 1250);
+  });
+
+  test('W-033: extra aflossing: zelfde bedrag, kortere looptijd', () => {
+    const regels = [{ ontvangst_id: 'o1', datum: '2026-02-01', bedrag: 1052.50 }, { ontvangst_id: 'o2', datum: '2026-03-01', bedrag: 4047.50, keuze: 'alles_extra' }];
+    const r = verwerkLening(vast, regels, '2026-03-02');
+    assert.ok(r.termijnen.filter((t) => t.vervaldatum > '2026-03-01').every((t, k, a) => t.aflossing === 100000 || k === a.length - 1));
+    assert.equal(som(r.termijnen, 'aflossing') + 300000, 1050000);
+    assert.ok(r.termijnen.length < 11);
+  });
+
+  test('W-033: een nieuwe rente houdt de vaste aflossing', () => {
+    const r = verwerkLening({ ...vast, wijzigingen: [{ id: 'w', datum: '2026-06-01', rente: 12 }] }, [], '2026-01-01');
+    assert.equal(r.termijnen.length, 11);
+    assert.ok(r.termijnen.slice(0, 10).every((t) => t.aflossing === 100000));
+    assert.equal(r.termijnen[5].rente, 5500); // 12% per jaar over 5.500 vanaf de termijn na 1-6
+  });
+
+  test('W-033: einddatum en aflossing per termijn samen wordt geweigerd', () => {
+    assert.deepEqual(controleerLening({ ...vast, lener_ids: ['a'] }, data), []);
+    assert.match(controleerLening({ ...vast, lener_ids: ['a'], einddatum: '2026-12-01' }, data).join(' '), /óf een einddatum óf een aflossing per termijn/);
+    assert.match(controleerLening({ ...vast, lener_ids: ['a'], termijnbedrag: null }, data).join(' '), /einddatum of een aflossing per termijn/);
+  });
+
+  // W-034: wijziging naar lineair zonder einddatum. Voorbeeld uit de
+  // wensenlijst (fictief): 12.000 tegen 6%, aflossingsvrij vanaf 1-1-2026,
+  // wijziging per 1-6-2026 naar lineair.
+  const vrij = { ...basis, hoofdsom: 12000, rente: 6, aflossingsvorm: 'aflossingsvrij', einddatum: null, lener_ids: ['a'] };
+
+  test('W-034: wijziging naar lineair zonder einddatum wordt geweigerd bij opslaan', () => {
+    const l = { ...vrij, wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: 'lineair' }] };
+    assert.match(controleerLening(l, data).join(' '), /wijziging van 01-06-2026 naar lineair heeft een eigen nieuwe einddatum nodig/);
+    // Zo zag het eruit: na de wijziging geen termijnen meer.
+    const r = verwerkLening(l, [], '2026-12-30');
+    assert.equal(r.termijnen.filter((t) => t.vervaldatum > '2026-06-01').length, 0);
+  });
+
+  test('W-034: wijziging naar lineair met een fictieve einddatum van de lening wordt ook geweigerd', () => {
+    const l = { ...vrij, einddatum: '2100-01-01', wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: 'lineair' }] };
+    assert.match(controleerLening(l, data).join(' '), /eigen nieuwe einddatum nodig/);
+  });
+
+  test('W-034: wijziging naar lineair met eigen einddatum geeft het verwachte schema', () => {
+    const l = { ...vrij, wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: 'lineair', einddatum: '2027-06-01' }] };
+    assert.deepEqual(controleerLening(l, data), []);
+    const na = verwerkLening(l, [], '2026-12-30').termijnen.filter((t) => t.vervaldatum > '2026-06-01');
+    assert.equal(na.length, 12);
+    assert.equal(na[0].vervaldatum, '2026-07-01');
+    assert.ok(na.every((t) => t.aflossing === 100000));
+    assert.deepEqual(na.slice(0, 3).map((t) => t.rente), [6000, 5500, 5000]);
+  });
+
+  test('W-034: wijziging naar lineair met een aflossing per termijn is goed', () => {
+    const l = { ...vrij, wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: 'lineair', termijnbedrag: 1000 }] };
+    assert.deepEqual(controleerLening(l, data), []);
+    assert.equal(verwerkLening(l, [], '2026-12-30').termijnen.filter((t) => t.vervaldatum > '2026-06-01').length, 12);
+  });
+
+  test('W-034: wijziging naar annuïtair met en zonder vast bedrag', () => {
+    for (const vorm of ['annuitair', 'annuitair_standaard']) {
+      const zonder = { ...vrij, wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: vorm }] };
+      assert.match(controleerLening(zonder, data).join(' '), /einddatum nodig of een vast termijnbedrag/, vorm);
+      const met = { ...vrij, wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: vorm, termijnbedrag: 1100 }] };
+      assert.deepEqual(controleerLening(met, data), [], vorm);
+    }
+  });
+
+  test('W-034: een nieuwe rente bij annuïtair met vast bedrag zonder einddatum geeft geen schema en wordt geweigerd', () => {
+    const l = { ...vrij, aflossingsvorm: 'annuitair', termijnbedrag: 1100, wijzigingen: [{ id: 'w', datum: '2026-06-01', rente: 5 }] };
+    assert.match(controleerLening(l, data).join(' '), /Vanaf de wijziging van 01-06-2026 is geen schema te berekenen/);
+    const goed = { ...l, wijzigingen: [{ id: 'w', datum: '2026-06-01', rente: 5, termijnbedrag: 1100 }] };
+    assert.deepEqual(controleerLening(goed, data), []);
+  });
+
+  // W-035: Annuïtair standaard. Voorbeeld uit de wensenlijst (fictief):
+  // 50.000 tegen 10%, per maand, 60 maanden.
+  const std = { ...basis, hoofdsom: 50000, rente: 10, aflossingsvorm: 'annuitair_standaard', einddatum: '2031-01-01', lener_ids: ['a'] };
+
+  test('W-035: Annuïtair standaard: termijnbedrag 1.062,35 en saldo eindigt op nul', () => {
+    const r = verwerkLening(std, [], '2026-01-01');
+    assert.equal(r.termijnen.length, 60);
+    assert.equal(r.termijnen[0].rente, 41667);
+    assert.equal(r.termijnen[0].aflossing, 64568);
+    assert.ok(r.termijnen.slice(0, 59).every((t) => t.rente + t.aflossing === 106235));
+    assert.equal(som(r.termijnen, 'aflossing'), 5000000);
+    // Rente daalt met het saldo.
+    assert.ok(r.termijnen[1].rente < r.termijnen[0].rente);
+    assert.deepEqual(controleerLening(std, data), []);
+  });
+
+  test('W-035: Annuïtair standaard met vast termijnbedrag zonder einddatum: looptijd volgt', () => {
+    const r = verwerkLening({ ...std, einddatum: null, termijnbedrag: 1500 }, [], '2026-01-01');
+    assert.equal(r.termijnen[0].aflossing, 108333);
+    assert.equal(som(r.termijnen, 'aflossing'), 5000000);
+    assert.equal(r.termijnen.length, 40);
+    assert.deepEqual(controleerLening({ ...std, einddatum: null, termijnbedrag: 1500 }, data), []);
+    assert.match(controleerLening({ ...std, einddatum: null }, data).join(' '), /Einddatum is verplicht bij annuïtair/);
+  });
+
+  test('W-035: Annuïtair standaard met beginstand rekent vanaf het beginsaldo', () => {
+    const r = verwerkLening({ ...std, ingangsdatum: '2024-01-01', einddatum: '2029-01-01', beginstand: { datum: '2026-01-01', saldo: 30000 } }, [], '2026-01-01');
+    assert.equal(r.termijnen.length, 36);
+    assert.equal(r.termijnen[0].rente, 25000);
+    assert.equal(som(r.termijnen, 'aflossing'), 3000000);
+  });
+
+  test('W-035: extra aflossing: lager termijnbedrag, zelfde einddatum', () => {
+    const regels = [{ ontvangst_id: 'o1', datum: '2026-02-01', bedrag: 1062.35 }, { ontvangst_id: 'o2', datum: '2026-03-01', bedrag: 11062.35, keuze: 'alles_extra' }];
+    const r = verwerkLening(std, regels, '2026-03-02');
+    const later = r.termijnen.filter((t) => t.vervaldatum > '2026-03-01');
+    assert.equal(later[later.length - 1].vervaldatum, '2031-01-01');
+    assert.ok(later[0].rente + later[0].aflossing < 106235);
+  });
+
+  test('W-035: renteherziening: nieuw termijnbedrag vanaf de wijziging', () => {
+    const r = verwerkLening({ ...std, wijzigingen: [{ id: 'w', datum: '2028-01-01', rente: 5 }] }, [], '2026-01-01');
+    const voor = r.termijnen.find((t) => t.vervaldatum === '2027-12-01');
+    const na = r.termijnen.find((t) => t.vervaldatum === '2028-02-01');
+    assert.equal(voor.rente + voor.aflossing, 106235);
+    assert.ok(na.rente + na.aflossing < 106235);
+    assert.equal(som(r.termijnen, 'aflossing'), 5000000);
+  });
+
+  test('W-035: rente 0%: termijnbedrag is hoofdsom gedeeld door het aantal termijnen', () => {
+    const r = verwerkLening({ ...std, hoofdsom: 6000, rente: 0 }, [], '2026-01-01');
+    assert.ok(r.termijnen.every((t) => t.rente === 0 && t.aflossing === 10000));
+  });
+
+  test('W-035: Annuïtair eenvoudig (de bestaande vorm) rekent ongewijzigd', () => {
+    const r = verwerkLening({ ...std, aflossingsvorm: 'annuitair' }, [], '2026-01-01');
+    assert.ok(r.termijnen.every((t) => t.rente === 20833));
+    assert.equal(r.termijnen[0].aflossing, 83333);
+  });
+
+  test('W-035: wijziging van eenvoudig naar standaard', () => {
+    const l = { ...std, aflossingsvorm: 'annuitair', wijzigingen: [{ id: 'w', datum: '2027-01-01', aflossingsvorm: 'annuitair_standaard', einddatum: '2031-01-01' }] };
+    assert.deepEqual(controleerLening(l, data), []);
+    const r = verwerkLening(l, [], '2026-01-01');
+    const t1 = r.termijnen.find((t) => t.vervaldatum === '2027-02-01');
+    const t2 = r.termijnen.find((t) => t.vervaldatum === '2027-03-01');
+    assert.ok(t2.rente < t1.rente); // rente daalt met het saldo
+    assert.equal(som(r.termijnen, 'aflossing'), 5000000);
+  });
+
+  // W-036: geen ongeldige combinaties; bestaande gegevens nalopen.
+  test('W-036: vast termijnbedrag bij aflossingsvrij wordt geweigerd', () => {
+    assert.match(controleerLening({ ...vrij, termijnbedrag: 500 }, data).join(' '), /hoort niet bij aflossingsvrij/);
+    assert.match(combinatieFouten({ ...vrij, wijzigingen: [{ datum: '2026-06-01', aflossingsvorm: 'aflossingsvrij', termijnbedrag: 500 }] }).map((c) => c.tekst).join(' '), /aflossingsvrij: een vast termijnbedrag/);
+  });
+
+  test('W-036: bestaande gegevens nalopen: elke soort precies één keer, alleen leningnummers', () => {
+    const fictief = {
+      ...data,
+      leningen: [
+        { ...vrij, id: 'l1', nummer: 'T-001', wijzigingen: [{ id: 'w', datum: '2026-06-01', aflossingsvorm: 'lineair' }] },
+        { ...vast, id: 'l2', nummer: 'T-002', lener_ids: ['a'], einddatum: '2026-12-01' },
+        { ...vrij, id: 'l3', nummer: 'T-003', termijnbedrag: 500 },
+        { ...vrij, id: 'l4', nummer: 'T-004', aflossingsvorm: 'annuitair', einddatum: '2100-01-01' },
+        { ...vrij, id: 'l5', nummer: 'T-005', aflossingsvorm: 'lineair', einddatum: null },
+        { ...vrij, id: 'l6', nummer: 'T-006' },
+      ],
+    };
+    const uit = controleerCombinaties(fictief);
+    const per = Object.fromEntries(uit.map((x) => [x.nummer, [...x.fouten, ...x.waarschuwingen].map((f) => f.soort)]));
+    assert.deepEqual(per, {
+      'T-001': ['wijziging_zonder_einddatum'],
+      'T-002': ['lineair_einddatum_en_bedrag'],
+      'T-003': ['aflossingsvrij_met_bedrag'],
+      'T-004': ['einddatum_na_2100'],
+      'T-005': ['lening_zonder_einddatum'],
+    });
+    // Geen namen of bedragen in de uitkomst.
+    assert.ok(!/Proef|10500|12000/.test(JSON.stringify(uit)));
+    assert.deepEqual(controleerCombinaties(testdata), []);
+  });
+}
+
+// W-026: vergelijking met een echte annuïteit (effectieve-rentemethode)
+{
+  const { vergelijkAnnuiteit, afgeleideRente, isAnnuitair, renteInJaar, renteOpDatum } = await import('../js/engine/annuiteit.js');
+  const ann = {
+    ...basis, hoofdsom: 50000, rente: 10, aflossingsvorm: 'annuitair', eerste_vervaldatum: '2026-01-31', einddatum: '2030-12-31',
+  };
+  const peil = '2026-12-06';
+  const vergelijk = (l, regels = []) => vergelijkAnnuiteit(verwerkLening(l, regels, peil), regels, peil);
+  const jaar = (v, j) => v.jaren.find((x) => x.jaar === j);
+
+  test('W-026: afgeleide rente van een gewone annuïteit is de rente zelf', () => {
+    const i = 0.1 / 12;
+    const bedrag = (5000000 * i) / (1 - (1 + i) ** -60);
+    assert.ok(Math.abs(afgeleideRente(5000000, Array(60).fill(bedrag)) - i) < 1e-9);
+    assert.equal(afgeleideRente(5000000, Array(60).fill(50000)), null); // dekt de schuld niet
+    assert.equal(afgeleideRente(6000, Array(60).fill(100)), 0); // precies zonder rente
+  });
+
+  test('W-026: 50.000 tegen 10% over 5 jaar: afgeleide rente 9,15% en dezelfde totale rente', () => {
+    const v = vergelijk(ann);
+    assert.equal(v.beschikbaar, true);
+    assert.equal(v.perioden.length, 1);
+    assert.ok(Math.abs(v.perioden[0].rente_jaar - 9.1542) < 0.0001, v.perioden[0].rente_jaar);
+    assert.ok(Math.abs(v.perioden[0].effectief_jaar - 9.5482) < 0.0001, v.perioden[0].effectief_jaar);
+    assert.deepEqual({ ...v.termijnen.get(1), saldo_praktijk: undefined }, { rente: 38142, aflossing: 66024, saldo: 4933976, saldo_praktijk: undefined, correctie: 0 });
+    assert.deepEqual(v.jaren.map((j) => j.rente_annuitair), [423607, 344702, 258263, 163572, 59836]);
+    assert.deepEqual(v.jaren.map((j) => j.rente_praktijk), [249996, 249996, 249996, 249996, 249996]);
+    assert.equal(jaar(v, '2026').saldo_annuitair, 4173615);
+    assert.equal(jaar(v, '2026').saldo_praktijk, 4000004);
+    assert.equal(jaar(v, '2030').saldo_annuitair, 0);
+    assert.equal(v.totaal.rente_annuitair, 1249980);
+    assert.equal(v.totaal.rente_praktijk, 1249980);
+    const r = verwerkLening(ann, [], peil);
+    for (const t of r.termijnen) {
+      const a = v.termijnen.get(t.nr);
+      assert.equal(a.rente + a.aflossing, t.rente + t.aflossing);
+    }
+    assert.deepEqual(renteInJaar(v, 2027), { praktijk: 249996, annuitair: 344702 });
+    assert.equal(renteOpDatum(v, peil).vanaf_nr, 1);
+  });
+
+  test('W-026: de vergelijking verandert niets aan de verwerking', () => {
+    const regels = [{ ontvangst_id: 'o1', datum: '2026-01-31', bedrag: 1041.66 }, { ontvangst_id: 'o2', datum: '2026-02-28', bedrag: 11041.66, keuze: 'alles_extra' }];
+    const voor = JSON.stringify(verwerkLening(ann, regels, peil));
+    const r = verwerkLening(ann, regels, peil);
+    vergelijkAnnuiteit(r, regels, peil);
+    assert.equal(JSON.stringify(r), voor);
+  });
+
+  test('W-026: alleen bij Annuïtair eenvoudig, niet bij standaard, lineair of aflossingsvrij', () => {
+    assert.equal(vergelijk({ ...ann, aflossingsvorm: 'lineair' }), null);
+    assert.equal(vergelijk({ ...ann, aflossingsvorm: 'aflossingsvrij', einddatum: '' }), null);
+    assert.equal(vergelijk({ ...ann, aflossingsvorm: 'annuitair_standaard' }), null);
+    assert.equal(isAnnuitair({ ...ann, wijzigingen: [{ datum: '2027-01-01', aflossingsvorm: 'lineair' }] }), false);
+    assert.equal(isAnnuitair({ ...ann, wijzigingen: [{ datum: '2027-01-01', rente: 5 }] }), true);
+  });
+
+  test('W-026: rente 0% geeft dezelfde verdeling als het schema', () => {
+    const v = vergelijk({ ...ann, rente: 0 });
+    assert.equal(v.perioden[0].rente_jaar, 0);
+    for (const j of v.jaren) {
+      assert.equal(j.rente_annuitair, 0);
+      assert.equal(j.saldo_annuitair, j.saldo_praktijk);
+    }
+  });
+
+  test('W-026: vast termijnbedrag zonder einddatum: looptijd volgt uit het schema', () => {
+    const v = vergelijk({ ...ann, einddatum: '', termijnbedrag: 1500 });
+    assert.equal(v.beschikbaar, true);
+    assert.ok(Math.abs(v.perioden[0].rente_jaar - 9.3538) < 0.0001, v.perioden[0].rente_jaar);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+    assert.equal(v.jaren[v.jaren.length - 1].saldo_annuitair, 0);
+  });
+
+  test('W-026: termijnbedrag dekt de rente niet: geen vergelijking, wel een melding', () => {
+    const v = vergelijk({ ...ann, einddatum: '', termijnbedrag: 150 });
+    assert.equal(v.beschikbaar, false);
+    assert.match(v.melding, /lost de lening niet helemaal af/);
+  });
+
+  test('W-026/V-01: beginstand: vergelijking vanaf het beginsaldo, afgeleide rente 15,12%', () => {
+    const l = { ...ann, ingangsdatum: '2024-01-01', eerste_vervaldatum: '2024-01-31', einddatum: '2028-12-31', beginstand: { datum: '2026-01-01', saldo: 30000.08 } };
+    const v = vergelijk(l);
+    assert.equal(v.basis, 'beginsaldo');
+    assert.ok(Math.abs(v.perioden[0].rente_jaar - 15.1158) < 0.001, v.perioden[0].rente_jaar);
+    assert.equal(v.beginsaldo_vergelijking, 3000008);
+    assert.equal(jaar(v, '2028').saldo_annuitair, 0);
+    // Vanaf de beginstand is de totale rente gelijk aan die van het schema.
+    assert.equal(v.totaal.rente_praktijk, 749988);
+    assert.equal(v.totaal.rente_annuitair, 749988);
+  });
+
+  test('W-026/V-01: beginsaldo dat afwijkt van het schema: vergelijking begint bij dat saldo', () => {
+    const l = { ...ann, ingangsdatum: '2024-01-01', eerste_vervaldatum: '2024-01-31', einddatum: '2028-12-31', beginstand: { datum: '2026-01-01', saldo: 28000 } };
+    const v = vergelijk(l);
+    assert.equal(v.basis, 'beginsaldo');
+    assert.equal(v.beginsaldo_vergelijking, 2800000);
+    assert.equal(jaar(v, '2028').saldo_annuitair, 0);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+  });
+
+  test('W-026: renteherziening: nieuwe afgeleide rente en een correctie in het jaar van de wijziging', () => {
+    const v = vergelijk({ ...ann, wijzigingen: [{ datum: '2028-01-01', rente: 5 }] });
+    assert.equal(v.perioden.length, 2);
+    assert.ok(Math.abs(v.perioden[0].rente_jaar - 9.1542) < 0.0001);
+    assert.equal(v.perioden[1].vanaf_datum, '2028-01-31');
+    assert.ok(Math.abs(v.perioden[1].rente_jaar - 4.7552) < 0.0001, v.perioden[1].rente_jaar);
+    assert.equal(jaar(v, '2028').correctie, -(3268325 - 3000008));
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+    assert.equal(jaar(v, '2030').saldo_annuitair, 0);
+  });
+
+  test('W-026: extra aflossing: vergelijking volgt het nieuwe schema met een correctie', () => {
+    const regels = [{ ontvangst_id: 'o1', datum: '2026-01-31', bedrag: 1041.66 }, { ontvangst_id: 'o2', datum: '2026-02-28', bedrag: 11041.66, keuze: 'alles_extra' }];
+    const v = vergelijk(ann, regels);
+    assert.equal(v.perioden.length, 2);
+    assert.equal(v.perioden[1].vanaf_nr, 3);
+    assert.ok(v.perioden[1].rente_jaar > 9 && v.perioden[1].rente_jaar < 9.3, v.perioden[1].rente_jaar);
+    assert.equal(v.correcties, 1);
+    assert.ok(jaar(v, '2026').correctie < 0);
+    assert.equal(v.termijnen.get(3).correctie, jaar(v, '2026').correctie);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+  });
+
+  test('W-026: vervroegd helemaal afgelost: slotcorrectie, totale rente gelijk', () => {
+    const regels = [{ ontvangst_id: 'o1', datum: '2026-01-31', bedrag: 1041.66 }, { ontvangst_id: 'o2', datum: '2026-02-28', bedrag: 49375.00, keuze: 'alles_extra' }];
+    const v = vergelijk(ann, regels);
+    assert.equal(v.beschikbaar, true);
+    assert.ok(v.slotcorrectie < 0, v.slotcorrectie);
+    assert.equal(jaar(v, '2026').saldo_annuitair, 0);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+  });
+
+  test('W-026: gedeeltelijke kwijtschelding en extra opname', () => {
+    for (const w of [{ datum: '2027-06-01', kwijtschelding: 5000 }, { datum: '2027-06-01', extra_opname: 5000 }]) {
+      const v = vergelijk({ ...ann, wijzigingen: [w] });
+      assert.equal(v.beschikbaar, true);
+      assert.equal(v.perioden.length, 2);
+      assert.ok(Math.abs(v.perioden[1].rente_jaar - 9.27) < 0.01, v.perioden[1].rente_jaar);
+      assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+      assert.equal(jaar(v, '2030').saldo_annuitair, 0);
+    }
+  });
+
+  test('W-026: volledig kwijtgescholden: vergelijking stopt, totale rente gelijk', () => {
+    const v = vergelijk({ ...ann, status: 'kwijtgescholden', kwijtschelding_datum: '2027-03-15' });
+    assert.equal(v.beschikbaar, true);
+    assert.equal(v.jaren[v.jaren.length - 1].jaar, '2027');
+    assert.equal(jaar(v, '2027').saldo_annuitair, 0);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+  });
+
+  test('W-026: nieuwe einddatum na achterstand', () => {
+    const v = vergelijk({ ...ann, einddatum: '2026-06-30', wijzigingen: [{ datum: '2026-09-01', einddatum: '2028-08-31' }] });
+    assert.equal(v.beschikbaar, true);
+    assert.equal(v.perioden.length, 2);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+    assert.equal(v.jaren[v.jaren.length - 1].saldo_annuitair, 0);
+  });
+
+  test('W-026: kwartaaltermijnen', () => {
+    const v = vergelijk({ ...ann, frequentie: 'kwartaal', eerste_vervaldatum: '2026-03-31' });
+    assert.ok(Math.abs(v.perioden[0].rente_jaar - 8.9049) < 0.0001, v.perioden[0].rente_jaar);
+    assert.equal(v.totaal.rente_annuitair, v.totaal.rente_praktijk);
+  });
+}

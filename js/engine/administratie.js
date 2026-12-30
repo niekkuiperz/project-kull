@@ -1,7 +1,9 @@
 // Verwerkt de hele administratie: alle leningen, signaleringen ("aandacht
 // nodig"), saldi en jaaroverzichten. Pure functies zonder opslag of scherm.
 
-import { verwerkLening, saldoBeginDag, saldoEindeDag, AFLOSSINGSVORMEN, FREQUENTIES, einddatumNodig } from './verwerking.js';
+import {
+  verwerkLening, saldoBeginDag, saldoEindeDag, AFLOSSINGSVORMEN, FREQUENTIES, einddatumNodig, maakSegmenten, normaliseerVorm,
+} from './verwerking.js';
 import { plusDagen, isGeldig, formatDatum, binnenBereik } from './datum.js';
 
 const BEREIK_TEKST = 'het jaartal moet tussen 2000 en 2200 liggen';
@@ -164,7 +166,7 @@ function maakSignalen(data, resultaten, peildatum) {
         voeg({
           ...basis, ernst: 'info', soort: 'hoger', ontvangst_id: o.ontvangst_id,
           tekst: `Hoger dan verwacht: ${formatEuro(o.extra_aflossing)} van de ontvangst op ${formatDatum(o.datum)} is als extra aflossing verwerkt.${
-            ['annuitair', 'lineair'].includes(lening.aflossingsvorm) ? ' Het schema van de volgende termijnen blijft gelijk; leg zo nodig een wijziging vast.' : ''}`,
+            ['annuitair', 'annuitair_standaard', 'lineair'].includes(lening.aflossingsvorm) ? ' Het schema van de volgende termijnen blijft gelijk; leg zo nodig een wijziging vast.' : ''}`,
           verschil: o.extra_aflossing,
         });
       }
@@ -245,7 +247,13 @@ export function controleerLening(l, data) {
   if (!AFLOSSINGSVORMEN.includes(l.aflossingsvorm)) fouten.push('Kies een aflossingsvorm.');
   if (!FREQUENTIES.includes(l.frequentie)) fouten.push('Kies een termijnfrequentie.');
   if (!l.einddatum && einddatumNodig({ aflossingsvorm: l.aflossingsvorm, termijnbedrag: naarCenten(l.termijnbedrag) })) {
-    fouten.push('Einddatum is verplicht bij lineair en bij annuïtair zonder vast termijnbedrag.');
+    fouten.push(normaliseerVorm(l.aflossingsvorm) === 'lineair'
+      ? 'Vul bij lineair een einddatum of een aflossing per termijn in.'
+      : 'Einddatum is verplicht bij annuïtair zonder vast termijnbedrag.');
+  }
+  // W-034, W-036: combinaties die geen werkbaar schema geven.
+  if (AFLOSSINGSVORMEN.includes(normaliseerVorm(l.aflossingsvorm)) && isGeldig(l.ingangsdatum)) {
+    for (const c of combinatieFouten(l)) fouten.push(c.tekst);
   }
   for (const w of l.wijzigingen || []) {
     if (w.kwijtschelding !== undefined && w.kwijtschelding !== null && !(Number(w.kwijtschelding) > 0)) {
@@ -374,3 +382,89 @@ export function naarCsv(kolommen, rijen) {
   // Puntkomma als scheidingsteken: dat opent goed in een Nederlandse Excel.
   return [kolommen.map((k) => esc(k.titel)).join(';'), ...rijen.map((r) => kolommen.map((k) => esc(k.waarde(r))).join(';'))].join('\r\n');
 }
+
+// ---------------------------------------------------------------------------
+// W-034, W-036: combinaties van afspraken die volgens de rekenregels niet
+// kunnen. Gebruikt bij opslaan (controleerLening) en om bestaande gegevens na
+// te lopen (controleerCombinaties). Geeft [{ soort, datum, tekst }].
+// ---------------------------------------------------------------------------
+const NAAM_VORM = {
+  annuitair: 'annuïtair eenvoudig', annuitair_standaard: 'annuïtair standaard', lineair: 'lineair', aflossingsvrij: 'aflossingsvrij',
+};
+const heeftWaarde = (x) => x !== undefined && x !== null && x !== '' && !Number.isNaN(x);
+
+export function combinatieFouten(l) {
+  const uit = [];
+  const vorm = normaliseerVorm(l.aflossingsvorm);
+  if (vorm === 'lineair' && l.einddatum && heeftWaarde(l.termijnbedrag) && Number(l.termijnbedrag) > 0) {
+    uit.push({ soort: 'lineair_einddatum_en_bedrag', datum: null, tekst: 'Vul bij lineair óf een einddatum óf een aflossing per termijn in, niet allebei.' });
+  }
+  if (vorm === 'aflossingsvrij' && heeftWaarde(l.termijnbedrag) && Number(l.termijnbedrag) > 0) {
+    uit.push({ soort: 'aflossingsvrij_met_bedrag', datum: null, tekst: 'Een vast termijnbedrag hoort niet bij aflossingsvrij; maak het veld leeg.' });
+  }
+  for (const w of l.wijzigingen || []) {
+    if (!w.aflossingsvorm) continue;
+    const nv = normaliseerVorm(w.aflossingsvorm);
+    const d = isGeldig(w.datum) ? formatDatum(w.datum) : '?';
+    const bedrag = heeftWaarde(w.termijnbedrag) && Number(w.termijnbedrag) > 0;
+    if (['lineair', 'annuitair', 'annuitair_standaard'].includes(nv) && !w.einddatum && !bedrag) {
+      uit.push({
+        soort: 'wijziging_zonder_einddatum', datum: w.datum,
+        tekst: `De wijziging van ${d} naar ${NAAM_VORM[nv]} heeft een eigen nieuwe einddatum nodig${nv === 'lineair' ? ' of een aflossing per termijn' : ' of een vast termijnbedrag'}.`,
+      });
+    }
+    if (nv === 'lineair' && w.einddatum && bedrag) {
+      uit.push({ soort: 'lineair_einddatum_en_bedrag', datum: w.datum, tekst: `De wijziging van ${d} naar lineair: vul óf een einddatum óf een aflossing per termijn in, niet allebei.` });
+    }
+    if (nv === 'aflossingsvrij' && bedrag) {
+      uit.push({ soort: 'aflossingsvrij_met_bedrag', datum: w.datum, tekst: `De wijziging van ${d} naar aflossingsvrij: een vast termijnbedrag hoort daar niet bij.` });
+    }
+  }
+  // Elk stuk van de afspraken moet een schema kunnen opleveren. Vangt ook het
+  // geval waarin een wijziging (bijvoorbeeld een nieuwe rente) het vaste
+  // termijnbedrag laat vervallen terwijl er geen einddatum is.
+  if (!uit.length) {
+    let segmenten = [];
+    try { segmenten = maakSegmenten(l); } catch { segmenten = []; }
+    segmenten.forEach((seg, k) => {
+      if (k === 0) return; // de lening zelf: zie controleerLening
+      if (einddatumNodig(seg.params) && !seg.params.einddatum) {
+        uit.push({
+          soort: 'wijziging_zonder_schema', datum: seg.start,
+          tekst: `Vanaf de wijziging van ${formatDatum(seg.start)} is geen schema te berekenen: bij ${NAAM_VORM[normaliseerVorm(seg.params.aflossingsvorm)]} zonder vast bedrag is een einddatum nodig.`,
+        });
+      }
+    });
+  }
+  return uit;
+}
+
+// Loopt bestaande gegevens na op combinaties die niet kunnen (eis W-036:
+// vóór de release controleren en herstellen). Geeft per lening het
+// leningnummer en de soort, zonder namen of bedragen. Een einddatum in of na
+// 2100 bij een vorm met een schema is waarschijnlijk een oude, fictieve
+// einddatum van vóór W-005 en komt als waarschuwing mee.
+export function controleerCombinaties(data) {
+  const uit = [];
+  for (const l of data.leningen || []) {
+    const vorm = normaliseerVorm(l.aflossingsvorm);
+    const fouten = [];
+    if (!AFLOSSINGSVORMEN.includes(vorm)) {
+      fouten.push({ soort: 'onbekende_vorm', datum: null });
+    } else {
+      if (!l.einddatum && einddatumNodig({ aflossingsvorm: vorm, termijnbedrag: naarCenten(l.termijnbedrag) })) {
+        fouten.push({ soort: 'lening_zonder_einddatum', datum: null });
+      }
+      fouten.push(...combinatieFouten(l).map(({ soort, datum }) => ({ soort, datum })));
+    }
+    const waarschuwingen = [];
+    const fictief = (iso) => iso && iso >= '2100-01-01';
+    if (fictief(l.einddatum)) waarschuwingen.push({ soort: 'einddatum_na_2100', datum: null });
+    for (const w of l.wijzigingen || []) {
+      if (fictief(w.einddatum)) waarschuwingen.push({ soort: 'einddatum_na_2100', datum: w.datum });
+    }
+    if (fouten.length || waarschuwingen.length) uit.push({ nummer: l.nummer, status: l.status || 'lopend', fouten, waarschuwingen });
+  }
+  return uit;
+}
+

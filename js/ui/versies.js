@@ -14,6 +14,17 @@ import { VERSIE } from '../versie.js';
 
 export const VERSIES = [
   {
+    versie: '2.1.0', datum: '',
+    functioneel: [
+      'Twee soorten annuïtair. Annuïtair eenvoudig is de bestaande rekenwijze (vaste rente over de halve hoofdsom en een vaste aflossing); bestaande annuïtaire leningen heten zo en rekenen ongewijzigd. Annuïtair standaard is een echte annuïteit: elke termijn hetzelfde bedrag, rente over het dalende saldo.',
+      'Lineair kan nu ook met een vaste aflossing per termijn in plaats van een einddatum. De looptijd volgt dan uit het bedrag en de laatste termijn lost het restant af. Een nieuwe rente verandert de aflossing per termijn niet.',
+      'Bij Annuïtair eenvoudig zie je op de leningkaart ter vergelijking hoe dezelfde termijnbedragen verdeeld zouden zijn bij een echte annuïteit, met de afgeleide rente en per jaar rente, aflossing en saldo naast elkaar; met een schakelaar ook per termijn. Onder Leningen kun je dezelfde vergelijking aanzetten. Telt nergens mee.',
+      'Het leningformulier laat alleen combinaties toe die kunnen: velden die bij de gekozen aflossingsvorm niet horen, worden grijs met een korte uitleg. Een wijziging naar lineair of annuïtair heeft een eigen nieuwe einddatum of een vast bedrag nodig; bij opslaan krijg je een melding als een wijziging geen schema oplevert.',
+      'Geen databasewijziging.',
+    ],
+    veiligheid: ['Geen wijzigingen in de beveiliging.'],
+  },
+  {
     versie: '2.0.0', datum: '2026-12-07',
     functioneel: [
       'Afschrift inlezen (onder Invoer): lees de camt.053-export van de bank in. Kuparium bewaart het afschrift tot alle betalingen erop beoordeeld zijn, zodat je later verder kunt, ook op een andere computer. Links de te beoordelen betalingen per rekening, rechts de gekozen betaling met het voorstel en de reden, en per lening de termijn rond de ontvangstdatum. Jij beslist per betaling: koppelen aan een al ingevoerde ontvangst, ontvangst opslaan, geen lening of later beslissen. Elke beslissing wordt meteen apart opgeslagen.',

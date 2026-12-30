@@ -1,5 +1,6 @@
 import { esc, euro, datum, opties, nieuwId, formData, meldingen, TEKST, lijstOpties, leesGetal } from './hulp.js';
-import { controleerLening } from '../engine/administratie.js';
+import { controleerLening, combinatieFouten, regelsPerLening } from '../engine/administratie.js';
+import { vergelijkAnnuiteit, isAnnuitair, renteInJaar, renteOpDatum } from '../engine/annuiteit.js';
 import { verwerkLening } from '../engine/verwerking.js';
 import { isGeldig, voorstelEersteVervaldatum } from '../engine/datum.js';
 import { formatEuro, naarCenten } from '../engine/geld.js';
@@ -14,6 +15,10 @@ function toonLijst(app, root) {
   const zoek = new URLSearchParams(sessionStorage.getItem('leningen.filter') || 'status=lopend');
   const status = zoek.get('status') || 'lopend';
   const geldgever = zoek.get('geldgever') || '';
+  // W-026: kolommen ter vergelijking met een echte annuïteit.
+  const metAnn = zoek.get('annuiteit') === 'ja';
+  const jaar = app.peildatum.slice(0, 4);
+  const regels = metAnn ? regelsPerLening(data) : null;
   const signalenPer = new Map();
   for (const s of app.verwerking.aandacht) {
     if (s.ernst === 'info') continue;
@@ -30,9 +35,11 @@ function toonLijst(app, root) {
     <form class="filters" id="filters">
       <label>Status <select name="status">${opties([{ waarde: 'lopend', tekst: 'Lopend' }, { waarde: 'afgelost', tekst: 'Afgelost' }, { waarde: 'kwijtgescholden', tekst: 'Kwijtgescholden' }, { waarde: 'alle', tekst: 'Alle' }], status)}</select></label>
       <label>Geldgever <select name="geldgever">${opties(data.geldgevers.map((g) => ({ waarde: g.id, tekst: g.naam })), geldgever, { leeg: 'Alle' })}</select></label>
+      <label class="vinkje"><input type="checkbox" name="annuiteit" value="ja" ${metAnn ? 'checked' : ''}> Vergelijk met echte annuïteit</label>
     </form>
+    ${metAnn ? `<p class="noot">Ter vergelijking; telt nergens mee. Alleen bij Annuïtair eenvoudig: de rente die in ${esc(jaar)} vervalt volgens het termijnschema, dezelfde termijnen verdeeld als echte annuïteit, en de afgeleide rente. Uitleg op de leningkaart.</p>` : ''}
     ${rijen.length ? `<table class="tabel">
-      <thead><tr><th>Lening</th><th>Lener</th><th>Geldgever</th><th>Vorm</th><th class="getal">Hoofdsom</th><th class="getal">Rente</th><th class="getal">Saldo</th><th>Meldingen</th></tr></thead>
+      <thead><tr><th>Lening</th><th>Lener</th><th>Geldgever</th><th>Vorm</th><th class="getal">Hoofdsom</th><th class="getal">Rente</th><th class="getal">Saldo</th>${metAnn ? `<th class="getal vergelijk">Rente ${esc(jaar)}</th><th class="getal vergelijk">Rente ${esc(jaar)} annuïtair</th><th class="getal vergelijk">Afgeleide rente</th>` : ''}<th>Meldingen</th></tr></thead>
       <tbody>${rijen.map((l) => {
         const r = app.verwerking.resultaten.get(l.id);
         const n = signalenPer.get(l.id) || 0;
@@ -44,6 +51,7 @@ function toonLijst(app, root) {
           <td class="getal">${euro(Math.round(l.hoofdsom * 100))}</td>
           <td class="getal">${esc(String(l.rente).replace('.', ','))}%</td>
           <td class="getal">${euro(r.saldo)}</td>
+          ${metAnn ? annuiteitCellen(l, r, regels, app.peildatum, jaar) : ''}
           <td>${n ? `<span class="label hoog">${n}</span>` : ''}</td>
         </tr>`;
       }).join('')}</tbody></table>` : '<p class="leeg">Geen leningen met dit filter.</p>'}`;
@@ -52,6 +60,16 @@ function toonLijst(app, root) {
     sessionStorage.setItem('leningen.filter', new URLSearchParams(formData(e.currentTarget)).toString());
     toonLijst(app, root);
   });
+}
+
+function annuiteitCellen(l, r, regels, peildatum, jaar) {
+  const leeg = '<td class="getal vergelijk"></td>';
+  if (!isAnnuitair(l)) return leeg.repeat(3);
+  const v = vergelijkAnnuiteit(r, regels.get(l.id) || [], peildatum);
+  if (!v.beschikbaar) return `${leeg}${leeg}<td class="getal vergelijk" title="${esc(v.melding)}">n.v.t.</td>`;
+  const rj = renteInJaar(v, jaar);
+  const p = renteOpDatum(v, peildatum);
+  return `<td class="getal vergelijk">${euro(rj.praktijk)}</td><td class="getal vergelijk">${euro(rj.annuitair)}</td><td class="getal vergelijk">${p.rente_jaar.toFixed(2).replace('.', ',')}%</td>`;
 }
 
 const LEEG = {
@@ -157,7 +175,7 @@ function toonFormulier(app, root, id) {
         <div class="rij3">
           <label>Hoofdsom (€)<input name="hoofdsom" inputmode="decimal" value="${getal(l.hoofdsom)}" required></label>
           <label>Ingangsdatum<input name="ingangsdatum" type="date" value="${v(l.ingangsdatum)}" required></label>
-          <label>Einddatum<input name="einddatum" type="date" value="${v(l.einddatum)}"><span class="hint">Niet nodig bij aflossingsvrij en bij annuïtair met een vast termijnbedrag.</span></label>
+          <label>Einddatum<input name="einddatum" type="date" value="${v(l.einddatum)}"><span class="hint" id="hint-einddatum"></span></label>
         </div>
         <div class="rij3">
           <label>Rente per jaar (%)<input name="rente" inputmode="decimal" value="${getal(l.rente)}"></label>
@@ -171,7 +189,7 @@ function toonFormulier(app, root, id) {
         </div>
         <div class="rij3">
           <label>Eerste vervaldatum<input name="eerste_vervaldatum" type="date" value="${v(l.eerste_vervaldatum)}"><span class="hint">${nieuw ? 'Wordt voorgesteld als einde van de maand; pas aan als het contract iets anders zegt.' : 'Leeg: één termijn na de ingangsdatum.'}</span></label>
-          <label>Vast termijnbedrag (€)<input name="termijnbedrag" inputmode="decimal" value="${getal(l.termijnbedrag)}"><span class="hint">Alleen bij annuïtair als het contract een vast bedrag noemt. Leeg: berekend.</span></label>
+          <label><span id="label-termijnbedrag">Vast termijnbedrag (€)</span><input name="termijnbedrag" inputmode="decimal" value="${getal(l.termijnbedrag)}"><span class="hint" id="hint-termijnbedrag"></span></label>
           <span></span>
         </div>
       </fieldset>
@@ -209,9 +227,10 @@ function toonFormulier(app, root, id) {
             <label>Nieuwe rente (%)<input data-w="rente" inputmode="decimal"></label>
             <label>Nieuwe aflossingsvorm<select data-w="aflossingsvorm">${opties(lijstOpties(TEKST.aflossingsvorm), '', { leeg: 'Ongewijzigd' })}</select></label>
           </div>
+          <p class="hint" id="hint-wijziging" hidden></p>
           <div class="rij3">
             <label>Nieuwe einddatum<input data-w="einddatum" type="date"></label>
-            <label>Nieuw vast termijnbedrag (€)<input data-w="termijnbedrag" inputmode="decimal"></label>
+            <label><span id="label-w-termijnbedrag">Nieuw vast termijnbedrag (€)</span><input data-w="termijnbedrag" inputmode="decimal"></label>
             <label>Extra opname (€)<input data-w="extra_opname" inputmode="decimal"></label>
           </div>
           <div class="rij3">
@@ -245,7 +264,73 @@ function toonFormulier(app, root, id) {
     veld.value = voorstel;
     voorgesteld = voorstel;
   };
+  // W-036: alleen geldige combinaties. Velden die bij de gekozen
+  // aflossingsvorm niet kunnen, worden grijs (en tellen bij opslaan niet mee),
+  // met een korte uitleg. De controle bij opslaan blijft de echte waarborg.
+  const pasVeldenAan = () => {
+    if (ro) return;
+    const vorm = form.aflossingsvorm.value;
+    const eind = form.einddatum;
+    const bedrag = form.termijnbedrag;
+    const hintE = root.querySelector('#hint-einddatum');
+    const hintB = root.querySelector('#hint-termijnbedrag');
+    root.querySelector('#label-termijnbedrag').textContent = vorm === 'lineair' ? 'Aflossing per termijn (€)' : 'Vast termijnbedrag (€)';
+    eind.disabled = false;
+    bedrag.disabled = false;
+    if (vorm === 'aflossingsvrij') {
+      bedrag.disabled = true;
+      hintB.textContent = 'Niet bij aflossingsvrij: er is geen vast bedrag.';
+      hintE.textContent = 'Niet verplicht. Leeg: doorlopende rentetermijnen zonder slotaflossing.';
+    } else if (vorm === 'lineair') {
+      // W-033: óf een einddatum óf een vaste aflossing per termijn. Staan ze er
+      // (uit oudere gegevens) allebei, dan niets grijs maken, zodat er niets
+      // stil verdwijnt; opslaan meldt dan dat er één weg moet.
+      if (bedrag.value.trim() && eind.value) {
+        hintE.textContent = 'Kies één: een einddatum óf een aflossing per termijn. Maak een van beide leeg.';
+        hintB.textContent = hintE.textContent;
+        return;
+      }
+      if (bedrag.value.trim()) {
+        eind.disabled = true;
+        hintE.textContent = 'Niet nodig: de looptijd volgt uit de aflossing per termijn. Maak dat veld leeg om een einddatum te gebruiken.';
+      } else {
+        hintE.textContent = 'Óf een einddatum (de aflossing volgt daaruit), óf een aflossing per termijn.';
+      }
+      if (eind.value && !eind.disabled) {
+        bedrag.disabled = true;
+        hintB.textContent = 'Niet nodig: de aflossing volgt uit de einddatum. Maak de einddatum leeg om een vast bedrag te gebruiken.';
+      } else {
+        hintB.textContent = 'Alleen de aflossing, zonder rente. De laatste termijn lost het restant af.';
+      }
+    } else {
+      hintE.textContent = 'Niet nodig als er een vast termijnbedrag is; dan volgt de looptijd uit het bedrag.';
+      hintB.textContent = 'Alleen als het contract een vast bedrag noemt (rente plus aflossing). Leeg: berekend.';
+    }
+  };
+  const pasWijzigingAan = () => {
+    const keuze = root.querySelector('[data-w="aflossingsvorm"]');
+    if (!keuze) return;
+    const vorm = keuze.value;
+    const veldB = root.querySelector('[data-w="termijnbedrag"]');
+    const hint = root.querySelector('#hint-wijziging');
+    root.querySelector('#label-w-termijnbedrag').textContent = vorm === 'lineair' ? 'Nieuwe aflossing per termijn (€)' : 'Nieuw vast termijnbedrag (€)';
+    veldB.disabled = vorm === 'aflossingsvrij';
+    if (vorm === 'aflossingsvrij') veldB.value = '';
+    // W-034: een wijziging naar een vorm met een schema heeft een eigen
+    // einddatum of vast bedrag nodig.
+    hint.hidden = !['lineair', 'annuitair', 'annuitair_standaard'].includes(vorm);
+    hint.textContent = vorm === 'lineair'
+      ? 'Bij een wijziging naar lineair is een nieuwe einddatum of een aflossing per termijn verplicht.'
+      : 'Bij een wijziging naar annuïtair is een nieuwe einddatum of een vast termijnbedrag verplicht.';
+  };
+  pasVeldenAan();
+  pasWijzigingAan();
+  form.addEventListener('input', (e) => {
+    if (['einddatum', 'termijnbedrag'].includes(e.target.name)) pasVeldenAan();
+  });
+  root.querySelector('[data-w="aflossingsvorm"]')?.addEventListener('change', pasWijzigingAan);
   form.addEventListener('change', (e) => {
+    if (['aflossingsvorm', 'einddatum', 'termijnbedrag'].includes(e.target.name)) pasVeldenAan();
     if (e.target.name === 'ingangsdatum' || e.target.name === 'frequentie') stelVervaldatumVoor();
     if (e.target.name === 'heeft_beginstand') form.querySelector('.beginstand').hidden = !e.target.checked;
     if (e.target.name === 'status') form.querySelector('.kwijt').hidden = e.target.value !== 'kwijtgescholden';
@@ -272,6 +357,10 @@ function toonFormulier(app, root, id) {
     if (veld('einddatum').value) w.einddatum = veld('einddatum').value;
     w.toelichting = veld('toelichting').value;
     if (Object.keys(w).length <= 3) fouten.push('Vul in wat er verandert.');
+    // W-034: dezelfde regels als bij opslaan, direct bij het toevoegen.
+    if (!fouten.length) {
+      for (const c of combinatieFouten({ aflossingsvorm: form.aflossingsvorm.value, wijzigingen: [w] })) fouten.push(c.tekst);
+    }
     if (fouten.length) { melding.innerHTML = meldingen(fouten); return; }
     melding.innerHTML = '';
     wijzigingen.push(w);

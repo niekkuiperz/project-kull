@@ -46,7 +46,11 @@ export function meldingen(fouten = [], waarschuwingen = []) {
 }
 
 export const TEKST = {
-  aflossingsvorm: { annuitair: 'Annuïtair', lineair: 'Lineair', aflossingsvrij: 'Aflossingsvrij' },
+  // W-035: 'annuitair' is de praktijkmethode (W-022) en heet sinds 2.1.0
+  // Annuïtair eenvoudig; 'annuitair_standaard' is een echte annuïteit.
+  aflossingsvorm: {
+    annuitair: 'Annuïtair eenvoudig', annuitair_standaard: 'Annuïtair standaard', lineair: 'Lineair', aflossingsvrij: 'Aflossingsvrij',
+  },
   frequentie: { week: 'Per week', maand: 'Per maand', kwartaal: 'Per kwartaal', jaar: 'Per jaar' },
   status: { lopend: 'Lopend', afgelost: 'Afgelost', kwijtgescholden: 'Kwijtgescholden' },
   contractsoort: { onderhands: 'Onderhandse akte', notarieel: 'Notariële akte' },

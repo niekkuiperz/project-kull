@@ -259,8 +259,9 @@ for (const [naam, hash] of schermen) {
   const knoppen = await js(actieveWijzigknoppen);
   const velden = await js(actieveVelden);
   // Filters en keuzes om te bekijken mogen: jaar en soort overzicht bij rapporten,
-  // status en geldgever bij leningen.
-  const toegestaan = naam === 'rapporten' || naam === 'leningen' ? 2 : 0;
+  // status, geldgever en (sinds 2.1.0, W-026) het vinkje voor de vergelijking
+  // met een echte annuïteit bij leningen.
+  const toegestaan = naam === 'rapporten' ? 2 : naam === 'leningen' ? 3 : 0;
   check(`scherm lezer: ${naam} zonder knoppen om te wijzigen`, knoppen.length === 0, knoppen);
   check(`scherm lezer: ${naam} zonder invulbare velden`, velden <= toegestaan, velden);
 }
