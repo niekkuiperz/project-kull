@@ -1,6 +1,6 @@
 # Testrapport Kuparium 2.1.0
 
-Gedraaid op 2026-12-30 17:38 UTC, commit f365bb5, testplan voor versie 2.1.0.
+Gedraaid op 2026-12-31 14:31 UTC, commit 8909a55, testplan voor versie 2.1.0.
 
 **Uitslag: GESLAAGD**
 

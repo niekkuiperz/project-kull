@@ -14,7 +14,7 @@ import { VERSIE } from '../versie.js';
 
 export const VERSIES = [
   {
-    versie: '2.1.0', datum: '',
+    versie: '2.1.0', datum: '2026-12-31',
     functioneel: [
       'Twee soorten annuïtair. Annuïtair eenvoudig is de bestaande rekenwijze (vaste rente over de halve hoofdsom en een vaste aflossing); bestaande annuïtaire leningen heten zo en rekenen ongewijzigd. Annuïtair standaard is een echte annuïteit: elke termijn hetzelfde bedrag, rente over het dalende saldo.',
       'Lineair kan nu ook met een vaste aflossing per termijn in plaats van een einddatum. De looptijd volgt dan uit het bedrag en de laatste termijn lost het restant af. Een nieuwe rente verandert de aflossing per termijn niet.',
